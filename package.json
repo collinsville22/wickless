@@ -1,0 +1,15 @@
+{
+  "name": "wickless",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "probe:oracles": "bash scripts/probe-oracles.sh",
+    "build:contract": "stellar contract build && stellar contract optimize --wasm target/wasm32v1-none/release/wickless_pool.wasm",
+    "test:contract": "cargo test --manifest-path contracts/wickless-pool/Cargo.toml",
+    "verify:testnet": "node scripts/verify-testnet.mjs",
+    "verify:all": "npm run test:contract && npm run verify:testnet",
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build"
+  }
+}

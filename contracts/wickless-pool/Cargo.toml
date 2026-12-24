@@ -1,0 +1,15 @@
+[package]
+name = "wickless-pool"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "WICKLESS: 3x long/2x short leveraged tokens and permissionless predictions in one Stellar Protocol 30 pool"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = { version = "30.1.0" }
+
+[dev-dependencies]
+soroban-sdk = { version = "30.1.0", features = ["testutils"] }

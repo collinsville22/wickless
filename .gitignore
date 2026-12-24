@@ -1,0 +1,23 @@
+# Rust build artifacts (NEVER build locally; clean in cloud)
+target/
+**/*.rs.bk
+*.wasm
+!deployments/*.wasm
+
+# Node / Web
+node_modules/
+apps/web/dist/
+.vercel/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+*.secret
+*.key
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
