@@ -1,8 +1,15 @@
+/* === App Frame (Sticky Footer) === */
+.app-frame {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
 /* === Sticky 56px Translucent Header === */
 .header {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 60;
   background: var(--surface-glass);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border-subtle);
@@ -214,6 +221,8 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
   padding: 0 10px;
   border-radius: var(--r-inner);
@@ -246,6 +255,9 @@
 
 .sseg__label {
   text-box: trim-both cap alphabetic;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* === Stageshow RollingNumber (Vertical Digit Odometer) === */
@@ -1934,8 +1946,9 @@
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  min-width: 240px;
-  z-index: 70;
+  min-width: min(240px, 100%);
+  max-width: calc(100vw - 24px);
+  z-index: 30;
   padding: 6px;
   animation: popoverFade 160ms ease;
 }
@@ -2333,4 +2346,40 @@
   align-items: center;
   gap: var(--s-5);
   flex-wrap: wrap;
+}
+
+/* === Audit Hardening: Sticky Shell, Mobile Popover Bounds, KPI Sub-Align & Text Wrap === */
+.shell {
+  width: 100%;
+  flex: 1;
+}
+
+.kpi-sub {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.verdict-title,
+.market-question {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .kpi-sub {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .wallet-popover,
+  .oracle-popover {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    top: calc(var(--topbar-h) + 8px);
+  }
 }

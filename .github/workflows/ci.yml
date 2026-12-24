@@ -1,9 +1,16 @@
-name: WICKLESS CI (Rust Tests + Live Testnet Verify)
+name: WICKLESS CI (Rust Tests + Web Build + Live Testnet Verify)
 
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -11,8 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run Rust Security & Solvency Tests + Live Stellar Testnet Verification
-        run: npm run verify:all
+      - name: Run Rust Security & Solvency Tests
+        run: npm run test:contract
+      - name: Install & Typecheck/Build Static Web App
+        run: npm --prefix apps/web install && npm run build:web
+      - name: Run Live Stellar Testnet Verification (Conservation, TTL, Oracles & All Tx Hashes)
+        run: npm run verify:testnet

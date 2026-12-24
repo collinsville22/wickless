@@ -32,7 +32,10 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -83,8 +86,8 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
         <div className="activity-drawer-body">
           {items.length === 0 ? (
             <div style={{ padding: "28px 12px", textAlign: "center", color: "var(--ink-muted)", fontSize: "13px" }}>
-              No Testnet transactions recorded in this session yet. Click <strong>Try Live Trade</strong> or{" "}
-              <strong>Test On-Chain Refusal</strong> to verify live Soroban execution.
+              No Testnet transactions recorded in this session yet. Click <strong>1-Click Live Trade</strong> or{" "}
+              <strong>Unsigned Withdraw Refusal (#15)</strong> to verify live Soroban execution.
             </div>
           ) : (
             items.map((item) => (

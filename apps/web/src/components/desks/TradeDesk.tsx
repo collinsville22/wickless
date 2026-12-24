@@ -22,6 +22,7 @@ import {
   formatSmartUsdNumber,
   formatXlm,
   middleTruncate,
+  stroopsToInputString,
 } from "../../lib/format";
 import {
   BPS_DENOM,
@@ -37,12 +38,14 @@ import {
   GAS_BUFFER_STROOPS,
 } from "../../lib/math";
 import {
+  bytesEqual,
   EXPLORER_TX_BASE,
   LeverageBucket,
   OracleQuote,
   PoolConfig,
   PoolState,
   PqVaultLock,
+  readExistingPqPublicKey,
 } from "../../lib/stellar";
 import { fetchOnChainProtocolTape, OnChainTapeItem } from "../../lib/tape";
 import { parsePositiveDecimal } from "../../lib/validators";
@@ -62,6 +65,7 @@ interface TradeDeskProps {
   userXlmBalance: bigint | null;
   pqLock: PqVaultLock | null;
   nowSec: number;
+  lastSyncedAt: number | null;
   stressReplay: KeyedStressReplay | null;
   busy: string | null;
   onBuyToken: (bucketId: number, amountXlm: number) => void;
@@ -97,6 +101,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   userXlmBalance,
   pqLock,
   nowSec,
+  lastSyncedAt,
   stressReplay,
   busy,
   onBuyToken,
@@ -143,8 +148,19 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   };
 
   useEffect(() => {
-    if (intelTab === "tape") loadTape(false);
-  }, [intelTab, contractId, nativeTokenId]);
+    setScrubReadout(null);
+    setAmountTouched(false);
+    if (side === "sell") {
+      const sh = userBucketShares[selectedBucketId] ?? 0n;
+      setAmountInput(stroopsToInputString(sh, 4));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBucketId]);
+
+  useEffect(() => {
+    if (intelTab === "tape") loadTape(Boolean(lastSyncedAt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intelTab, contractId, nativeTokenId, lastSyncedAt]);
 
   const filteredTape = useMemo(() => {
     if (tapeScope === "all" || !activeBucket) return tape;
@@ -195,12 +211,21 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   }, [poolState, activeBucket]);
 
   const parsedAmount = parsePositiveDecimal(amountInput);
-  const amountStroops = parsedAmount.ok ? BigInt(Math.round(parsedAmount.value * 10_000_000)) : 0n;
+  const amountStroops = parsedAmount.ok ? parsedAmount.stroops : 0n;
+
+  const pqKeyMismatch =
+    Boolean(pqLock?.locked) && !bytesEqual(pqLock?.pq_pk, readExistingPqPublicKey());
 
   const availableBuyStroops =
     userXlmBalance !== null && userXlmBalance > GAS_BUFFER_STROOPS
       ? userXlmBalance - GAS_BUFFER_STROOPS
       : 0n;
+
+  const buyOverLimit =
+    side === "buy" &&
+    parsedAmount.ok &&
+    ((userXlmBalance !== null && amountStroops > availableBuyStroops) ||
+      (maxBuyCapXlm !== null && amountStroops > maxBuyCapXlm));
 
   const anomalyActive = poolConfig ? Number(poolConfig.anomaly_until) > nowSec : false;
 
@@ -237,13 +262,14 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     const isShort = lev < 0;
     const moves = isShort ? [30, 18, 10, 5, -5, -10, -20] : [-30, -18, -10, -5, 5, 10, 20];
     const baseSpotE7 = activeQuote?.median_price_e7 ?? activeBucket.last_price_e7;
-    const notionalXlm =
+    const rawNotionalXlm =
       userPosValueXlm > 0n
         ? Number(userPosValueXlm) / 1e7
         : parsedAmount.ok && side === "buy"
         ? parsedAmount.value
         : 100;
-    const refStroops = BigInt(Math.max(10_000_000, Math.round(notionalXlm * 1e7)));
+    const notionalXlm = Math.max(1, rawNotionalXlm);
+    const refStroops = BigInt(Math.round(notionalXlm * 1e7));
     const lpDepth = poolState?.lp_xlm ?? refStroops * 20n;
 
     return moves.map((movePct) => {
@@ -299,12 +325,10 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
       let cap = userXlmBalance !== null ? availableBuyStroops : 500_000_000n;
       if (maxBuyCapXlm !== null && maxBuyCapXlm < cap) cap = maxBuyCapXlm;
       const target = (cap * BigInt(pct)) / 100n;
-      const xlm = Number(target) / 10_000_000;
-      setAmountInput(xlm > 0 ? xlm.toFixed(2).replace(/\.00$/, "") : "10");
+      setAmountInput(stroopsToInputString(target, 2));
     } else {
       const target = (userShares * BigInt(pct)) / 100n;
-      const sh = Number(target) / 10_000_000;
-      setAmountInput(sh > 0 ? sh.toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "0");
+      setAmountInput(stroopsToInputString(target, 4));
     }
   };
 
@@ -312,12 +336,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     setSide(nextSide);
     setAmountTouched(false);
     if (nextSide === "sell") {
-      if (userShares > 0n) {
-        const sh = Number(userShares) / 10_000_000;
-        setAmountInput(sh.toFixed(4).replace(/0+$/, "").replace(/\.$/, ""));
-      } else {
-        setAmountInput("0");
-      }
+      setAmountInput(stroopsToInputString(userShares, 4));
     } else {
       setAmountInput("50");
     }
@@ -328,9 +347,10 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     setAmountTouched(true);
     if (!activeBucket || !parsedAmount.ok) return;
     if (side === "buy") {
+      if (Boolean(poolConfig?.paused) || anomalyActive || buyOverLimit) return;
       onBuyToken(Number(activeBucket.id), parsedAmount.value);
     } else {
-      if (amountStroops <= 0n || amountStroops > userShares) return;
+      if (pqKeyMismatch || amountStroops <= 0n || amountStroops > userShares) return;
       onSellToken(Number(activeBucket.id), amountStroops);
     }
   };
@@ -466,16 +486,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                       <RollingNumber value={sharePriceXlm.toFixed(4)} unit="XLM / sh" />
                     )}
                   </p>
-                  <div
-                    className="verdict-sub mono"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "flex-end",
-                      gap: "8px",
-                      flexWrap: "wrap",
-                    }}
-                  >
+                  <div className="verdict-sub kpi-sub mono">
                     {scrubReadout && chartMode === "live" ? (
                       <span>
                         {scrubReadout.timeLabel} ·{" "}
@@ -581,8 +592,18 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
 
                 <div className="row-inline" style={{ gap: "6px" }}>
                   {pqLock?.locked && (
-                    <span title="PQ Vault armed — partial close auto-signs ML-DSA-65">
-                      <Lock size={12} className="text-pq" aria-hidden="true" />
+                    <span
+                      title={
+                        pqKeyMismatch
+                          ? "PQ Vault key mismatch — unlock from the browser that armed this vault"
+                          : "PQ Vault armed — partial close auto-signs ML-DSA-65"
+                      }
+                    >
+                      <Lock
+                        size={12}
+                        className={pqKeyMismatch ? "text-short" : "text-pq"}
+                        aria-hidden="true"
+                      />
                     </span>
                   )}
                   {([25, 50, 100] as const).map((pct) => (
@@ -590,7 +611,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                       key={pct}
                       type="button"
                       className="btn btn-sm interactive mono"
-                      disabled={Boolean(busy)}
+                      disabled={Boolean(busy) || pqKeyMismatch}
                       onClick={() => {
                         const sh = pct === 100 ? userShares : (userShares * BigInt(pct)) / 100n;
                         if (sh > 0n) onSellToken(Number(activeBucket.id), sh);
@@ -897,9 +918,16 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
             </div>
 
             {side === "sell" && pqLock?.locked && (
-              <div className="row-inline" style={{ fontSize: "12px", color: "var(--pq)" }}>
+              <div
+                className="row-inline"
+                style={{ fontSize: "12px", color: pqKeyMismatch ? "var(--short)" : "var(--pq)" }}
+              >
                 <Lock size={12} aria-hidden="true" />
-                <span>PQ Vault armed — Sell auto-signs ML-DSA-65 proof.</span>
+                <span>
+                  {pqKeyMismatch
+                    ? "PQ Vault key mismatch — unlock from the browser that armed this vault."
+                    : "PQ Vault armed — Sell auto-signs ML-DSA-65 proof."}
+                </span>
               </div>
             )}
 
@@ -925,8 +953,8 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                 Boolean(busy) ||
                 !activeBucket ||
                 !parsedAmount.ok ||
-                (side === "buy" && (Boolean(poolConfig?.paused) || anomalyActive)) ||
-                (side === "sell" && (userShares <= 0n || amountStroops > userShares))
+                (side === "buy" && (Boolean(poolConfig?.paused) || anomalyActive || buyOverLimit)) ||
+                (side === "sell" && (pqKeyMismatch || userShares <= 0n || amountStroops > userShares))
               }
             />
           </form>

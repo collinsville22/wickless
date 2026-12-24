@@ -117,8 +117,14 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
     visible: false,
   });
 
+  const prevAssetRef = useRef<string>(asset);
+
   useEffect(() => {
     let cancelled = false;
+    if (prevAssetRef.current !== asset) {
+      prevAssetRef.current = asset;
+      setPoints([]);
+    }
     setLoading(true);
     setScrubPos((p) => ({ ...p, visible: false }));
     onScrubChange?.(null);
@@ -190,10 +196,12 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
   const strokeColor = periodDeltaPct >= 0 ? "var(--long)" : "var(--short)";
 
   const scrubAtSvgX = (svgX: number) => {
-    if (points.length < 2) return;
+    if (points.length < 2 || !Number.isFinite(svgX)) return;
     const clampedX = Math.max(PAD.left, Math.min(PAD.left + plotW, svgX));
-    const idx = Math.round(((clampedX - PAD.left) / plotW) * (points.length - 1));
+    const rawIdx = Math.round(((clampedX - PAD.left) / plotW) * (points.length - 1));
+    const idx = Math.max(0, Math.min(points.length - 1, rawIdx));
     const pt = points[idx];
+    if (!pt) return;
     const exact = pointOnPathAtX(pathRef.current, clampedX) ?? {
       x: clampedX,
       y: yOf(pt.priceUsd),
@@ -212,6 +220,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
 
   const handlePointer = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const svgX = ((e.clientX - rect.left) / rect.width) * W;
     scrubAtSvgX(svgX);
   };

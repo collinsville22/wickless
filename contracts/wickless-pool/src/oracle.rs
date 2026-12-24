@@ -79,6 +79,7 @@ fn try_read_sep40(
     asset: &Sep40Asset,
     now: u64,
     max_stale_sec: u64,
+    saw_stale: &mut bool,
 ) -> Option<(i128, u64)> {
     let client = Sep40OracleClient::new(env, oracle_id);
     let dec = client.try_decimals().ok()?.ok()?;
@@ -87,6 +88,7 @@ fn try_read_sep40(
         return None;
     }
     if now > data.timestamp && now.saturating_sub(data.timestamp) > max_stale_sec {
+        *saw_stale = true;
         return None;
     }
     let p_e7 = normalize_to_e7(data.price, dec);
@@ -101,6 +103,7 @@ fn try_read_redstone(
     feed_id: &Address,
     now: u64,
     max_stale_sec: u64,
+    saw_stale: &mut bool,
 ) -> Option<(i128, u64)> {
     let client = RedStoneFeedClient::new(env, feed_id);
     let dec = client.try_decimals().ok()?.ok()? as u32;
@@ -116,6 +119,7 @@ fn try_read_redstone(
         raw_ts
     };
     if now > ts_sec && now.saturating_sub(ts_sec) > max_stale_sec {
+        *saw_stale = true;
         return None;
     }
     let p_e7 = normalize_to_e7(price_i128, dec);
@@ -155,6 +159,7 @@ pub fn fetch_guarded_price(
 
     let mut prices = Vec::new(env);
     let mut latest_ts = 0u64;
+    let mut saw_stale = false;
     let sep_other = Sep40Asset::Other(asset.clone());
 
     // Source 1: Reflector External CEX (BTC, ETH, XLM, SOL, etc.)
@@ -164,6 +169,7 @@ pub fn fetch_guarded_price(
         &sep_other,
         now,
         config.max_stale_sec,
+        &mut saw_stale,
     ) {
         prices.push_back(p);
         if ts > latest_ts {
@@ -174,18 +180,26 @@ pub fn fetch_guarded_price(
     // Source 2: RedStone Independent Feed (BTC & ETH live on Testnet; wider heartbeat tolerance)
     let redstone_stale = config.max_stale_sec.max(14_400);
     if *asset == Symbol::new(env, "BTC") {
-        if let Some((p, ts)) =
-            try_read_redstone(env, &config.oracles.redstone_btc, now, redstone_stale)
-        {
+        if let Some((p, ts)) = try_read_redstone(
+            env,
+            &config.oracles.redstone_btc,
+            now,
+            redstone_stale,
+            &mut saw_stale,
+        ) {
             prices.push_back(p);
             if ts > latest_ts {
                 latest_ts = ts;
             }
         }
     } else if *asset == Symbol::new(env, "ETH") {
-        if let Some((p, ts)) =
-            try_read_redstone(env, &config.oracles.redstone_eth, now, redstone_stale)
-        {
+        if let Some((p, ts)) = try_read_redstone(
+            env,
+            &config.oracles.redstone_eth,
+            now,
+            redstone_stale,
+            &mut saw_stale,
+        ) {
             prices.push_back(p);
             if ts > latest_ts {
                 latest_ts = ts;
@@ -193,21 +207,27 @@ pub fn fetch_guarded_price(
         }
     }
 
-    // Source 3: Reflector FX (EUR, GBP, etc.)
-    if let Some((p, ts)) = try_read_sep40(
-        env,
-        &config.oracles.reflector_fx,
-        &sep_other,
-        now,
-        config.max_stale_sec,
-    ) {
-        prices.push_back(p);
-        if ts > latest_ts {
-            latest_ts = ts;
+    // Source 3: Reflector FX (XAU, EUR, GBP, etc.) — only query if CEX/RedStone returned no feed
+    if prices.is_empty() {
+        if let Some((p, ts)) = try_read_sep40(
+            env,
+            &config.oracles.reflector_fx,
+            &sep_other,
+            now,
+            config.max_stale_sec,
+            &mut saw_stale,
+        ) {
+            prices.push_back(p);
+            if ts > latest_ts {
+                latest_ts = ts;
+            }
         }
     }
 
     if prices.is_empty() {
+        if saw_stale {
+            return Err(Error::OracleStale);
+        }
         return Err(Error::OracleUnavailable);
     }
 

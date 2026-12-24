@@ -9,13 +9,13 @@ mod types;
 mod tests;
 
 use soroban_sdk::{
-    contract, contractimpl, token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, Env,
+    contract, contractimpl, token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, Env, Map,
     MuxedAddress, String, Symbol, Vec,
 };
 
 use crate::math::{
-    clamp_wick_price, compute_bucket_pnl_delta, compute_exec_fee_bps, compute_mint_shares,
-    compute_redeem_assets, update_asymmetric_depth_ema,
+    clamp_wick_price, compute_bucket_pnl_delta, compute_exec_fee_bps, compute_lag_fee_bps,
+    compute_mint_shares, compute_redeem_assets, update_asymmetric_depth_ema,
 };
 use crate::oracle::fetch_guarded_price;
 use crate::predict::{
@@ -27,7 +27,7 @@ use crate::types::{
     bump_instance, set_persistent, DataKey, Error, LeverageBucket, OracleEndpoints, OracleQuote,
     PoolConfig, PoolState, PqVaultLock, PredictionKind, PredictionMarket, StressReplayResult,
     ANOMALY_COOLDOWN_SEC, ANOMALY_LOSS_BPS, ANOMALY_WINDOW_SEC, BPS_DENOM, MAX_EXPOSURE_BPS,
-    PQ_VAULT_CONTEXT,
+    PQ_VAULT_CONTEXT, REFUND_GRACE_SEC,
 };
 
 #[contract]
@@ -46,6 +46,7 @@ fn require_pq_if_locked(
     env: &Env,
     owner: &Address,
     action_tag: u8,
+    target_id: u32,
     amount_or_shares: i128,
     pq_sig: Option<BytesN<3309>>,
 ) -> Result<(), Error> {
@@ -57,25 +58,26 @@ fn require_pq_if_locked(
             msg.append(&owner.clone().to_xdr(env));
             msg.append(&Bytes::from_slice(env, &lock.nonce.to_be_bytes()));
             msg.append(&Bytes::from_slice(env, &[action_tag]));
+            msg.append(&Bytes::from_slice(env, &target_id.to_be_bytes()));
             msg.append(&Bytes::from_slice(env, &amount_or_shares.to_be_bytes()));
             let ctx = Bytes::from_slice(env, PQ_VAULT_CONTEXT);
 
             // Native Protocol 30 NIST FIPS 204 ML-DSA-65 verification
             env.crypto().ml_dsa_65_verify(&lock.pq_pk, &msg, &sig, &ctx);
-            lock.nonce = lock.nonce.saturating_add(1);
+            lock.nonce = lock.nonce.checked_add(1).ok_or(Error::InvalidAmount)?;
             set_persistent(env, &key, &lock);
         }
     }
     Ok(())
 }
 
-fn sync_bucket_internal(
+fn sync_bucket_with_quote(
     env: &Env,
     config: &mut PoolConfig,
     state: &mut PoolState,
     bucket: &mut LeverageBucket,
-) -> Result<OracleQuote, Error> {
-    let quote = fetch_guarded_price(env, config, &bucket.asset)?;
+    quote: &OracleQuote,
+) {
     let now = env.ledger().timestamp();
     let dt = now.saturating_sub(bucket.last_update_ts);
 
@@ -106,7 +108,9 @@ fn sync_bucket_internal(
         .saturating_sub(old_exp)
         .saturating_add(new_exp);
 
-    bucket.last_price_e7 = safe_price;
+    if delta != 0 || bucket.bucket_xlm == 0 {
+        bucket.last_price_e7 = safe_price;
+    }
     bucket.ema_price_e7 = new_ema;
     bucket.last_update_ts = now;
 
@@ -131,8 +135,50 @@ fn sync_bucket_internal(
     let depth_dt = now.saturating_sub(state.ema_depth_ts);
     state.ema_depth_xlm = update_asymmetric_depth_ema(state.ema_depth_xlm, state.lp_xlm, depth_dt);
     state.ema_depth_ts = now;
+}
 
+fn sync_bucket_internal(
+    env: &Env,
+    config: &mut PoolConfig,
+    state: &mut PoolState,
+    bucket: &mut LeverageBucket,
+) -> Result<OracleQuote, Error> {
+    let quote = fetch_guarded_price(env, config, &bucket.asset)?;
+    sync_bucket_with_quote(env, config, state, bucket, &quote);
     Ok(quote)
+}
+
+/// Sync all funded buckets (caching at most one oracle read per underlying asset) before
+/// LP mint/burn to prevent JIT LP sandwiching and stale-NAV LP exit front-running.
+fn sync_active_buckets(
+    env: &Env,
+    config: &mut PoolConfig,
+    state: &mut PoolState,
+) {
+    let now = env.ledger().timestamp();
+    let mut quote_cache: Map<Symbol, OracleQuote> = Map::new(env);
+    let count = state.next_bucket_id.min(16);
+    for id in 0..count {
+        let bkey = DataKey::Bucket(id);
+        let Some(mut bucket) = env.storage().persistent().get::<DataKey, LeverageBucket>(&bkey) else {
+            continue;
+        };
+        if bucket.bucket_xlm <= 0 || bucket.last_update_ts >= now {
+            continue;
+        }
+        let quote_opt = if let Some(cached) = quote_cache.get(bucket.asset.clone()) {
+            Some(cached)
+        } else if let Ok(fresh) = fetch_guarded_price(env, config, &bucket.asset) {
+            quote_cache.set(bucket.asset.clone(), fresh.clone());
+            Some(fresh)
+        } else {
+            None
+        };
+        if let Some(quote) = quote_opt {
+            sync_bucket_with_quote(env, config, state, &mut bucket, &quote);
+            set_persistent(env, &bkey, &bucket);
+        }
+    }
 }
 
 #[contractimpl]
@@ -226,7 +272,7 @@ impl WicklessPool {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        let config: PoolConfig = env
+        let mut config: PoolConfig = env
             .storage()
             .instance()
             .get(&DataKey::Config)
@@ -235,14 +281,17 @@ impl WicklessPool {
             return Err(Error::Paused);
         }
 
-        let token = TokenClient::new(env, &config.token);
-        token.transfer(from, &dest, &amount);
-
         let mut state: PoolState = env
             .storage()
             .instance()
             .get(&DataKey::State)
             .ok_or(Error::NotInitialized)?;
+
+        // Sync active buckets before pricing LP shares (prevents JIT LP sandwiching)
+        sync_active_buckets(env, &mut config, &mut state);
+
+        let token = TokenClient::new(env, &config.token);
+        token.transfer(from, &dest, &amount);
 
         let shares = compute_mint_shares(amount, state.lp_total_shares, state.lp_xlm);
         if shares <= 0 {
@@ -250,11 +299,18 @@ impl WicklessPool {
         }
 
         let now = env.ledger().timestamp();
+        let old_lp_xlm = state.lp_xlm;
+        let dt = now.saturating_sub(state.ema_depth_ts);
+        // Update slow-up depth EMA against pre-deposit depth so inactivity cannot bypass flash-LP guard
+        if old_lp_xlm == 0 {
+            state.ema_depth_xlm = amount;
+        } else {
+            state.ema_depth_xlm = update_asymmetric_depth_ema(state.ema_depth_xlm, old_lp_xlm, dt);
+        }
+        state.ema_depth_ts = now;
+
         state.lp_xlm = state.lp_xlm.saturating_add(amount);
         state.lp_total_shares = state.lp_total_shares.saturating_add(shares);
-        let dt = now.saturating_sub(state.ema_depth_ts);
-        state.ema_depth_xlm = update_asymmetric_depth_ema(state.ema_depth_xlm, state.lp_xlm, dt);
-        state.ema_depth_ts = now;
         if state.lp_xlm > state.peak_lp_xlm_10m {
             state.peak_lp_xlm_10m = state.lp_xlm;
             state.peak_lp_ts = now;
@@ -286,9 +342,9 @@ impl WicklessPool {
         if shares <= 0 {
             return Err(Error::InvalidAmount);
         }
-        require_pq_if_locked(&env, &owner, 1u8, shares, pq_sig)?;
+        require_pq_if_locked(&env, &owner, 1u8, 0u32, shares, pq_sig)?;
 
-        let config: PoolConfig = env
+        let mut config: PoolConfig = env
             .storage()
             .instance()
             .get(&DataKey::Config)
@@ -298,6 +354,9 @@ impl WicklessPool {
             .instance()
             .get(&DataKey::State)
             .ok_or(Error::NotInitialized)?;
+
+        // Sync active buckets before LP exit (prevents stale-NAV front-running)
+        sync_active_buckets(&env, &mut config, &mut state);
 
         let share_key = DataKey::LpShares(owner.clone());
         let user_shares: i128 = env.storage().persistent().get(&share_key).unwrap_or(0);
@@ -322,6 +381,11 @@ impl WicklessPool {
         let now = env.ledger().timestamp();
         state.ema_depth_xlm = update_asymmetric_depth_ema(state.ema_depth_xlm, state.lp_xlm, 0);
         state.ema_depth_ts = now;
+        // Adjust 10m peak down by withdrawn principal so honest LP withdrawals cannot DoS anomaly pause
+        state.peak_lp_xlm_10m = state
+            .peak_lp_xlm_10m
+            .saturating_sub(assets)
+            .max(state.lp_xlm);
 
         set_persistent(&env, &share_key, &(user_shares.saturating_sub(shares)));
         env.storage().instance().set(&DataKey::State, &state);
@@ -341,7 +405,7 @@ impl WicklessPool {
     // -------------------------------------------------------------------------
 
     /// Permissionlessly launch a new leveraged token (e.g. BTC3L, XLM3L, BTC2S, ETH3L).
-    /// Requires live 3-oracle availability for `asset` and leverage in {-3, -2, +2, +3}.
+    /// Requires live multi-oracle availability for `asset` and leverage in {-3, -2, +2, +3}.
     pub fn launch_token(
         env: Env,
         creator: Address,
@@ -406,7 +470,7 @@ impl WicklessPool {
         Ok(bucket_id)
     }
 
-    /// Buy leveraged token shares (1-click, zero liquidation price, guarded by live 3-oracle median).
+    /// Buy leveraged token shares (1-click, zero liquidation price, guarded by live multi-oracle median).
     pub fn buy_token(env: Env, trader: Address, bucket_id: u32, amount: i128) -> Result<i128, Error> {
         trader.require_auth();
         if amount <= 0 {
@@ -441,7 +505,10 @@ impl WicklessPool {
             return Err(Error::AnomalyPauseTriggered);
         }
 
-        let fee_bps = compute_exec_fee_bps(config.base_fee_bps, quote.spread_bps);
+        let lag_bps = compute_lag_fee_bps(quote.median_price_e7, bucket.last_price_e7, bucket.target_lev);
+        let fee_bps = compute_exec_fee_bps(config.base_fee_bps, quote.spread_bps)
+            .saturating_add(lag_bps)
+            .min(5_000);
         let fee = amount.saturating_mul(fee_bps) / BPS_DENOM;
         let lp_fee = fee.saturating_mul(80) / 100;
         let reserve_fee = fee.saturating_sub(lp_fee);
@@ -501,7 +568,7 @@ impl WicklessPool {
         if shares <= 0 {
             return Err(Error::InvalidAmount);
         }
-        require_pq_if_locked(&env, &trader, 2u8, shares, pq_sig)?;
+        require_pq_if_locked(&env, &trader, 2u8, bucket_id, shares, pq_sig)?;
 
         let mut config: PoolConfig = env
             .storage()
@@ -532,7 +599,10 @@ impl WicklessPool {
             return Err(Error::InsufficientPoolLiquidity);
         }
 
-        let fee_bps = compute_exec_fee_bps(config.base_fee_bps, quote.spread_bps);
+        let lag_bps = compute_lag_fee_bps(quote.median_price_e7, bucket.last_price_e7, bucket.target_lev);
+        let fee_bps = compute_exec_fee_bps(config.base_fee_bps, quote.spread_bps)
+            .saturating_add(lag_bps)
+            .min(5_000);
         let fee = gross_xlm.saturating_mul(fee_bps) / BPS_DENOM;
         let lp_fee = fee.saturating_mul(80) / 100;
         let reserve_fee = fee.saturating_sub(lp_fee);
@@ -563,7 +633,7 @@ impl WicklessPool {
         Ok(payout)
     }
 
-    /// Permissionlessly sync & rebalance any leveraged token bucket to the live 3-oracle median.
+    /// Permissionlessly sync & rebalance any leveraged token bucket to the live multi-oracle median.
     pub fn sync_token(env: Env, bucket_id: u32) -> Result<LeverageBucket, Error> {
         let mut config: PoolConfig = env
             .storage()
@@ -602,6 +672,14 @@ impl WicklessPool {
         outcome_count: u32,
         expiry_ts: u64,
     ) -> Result<u32, Error> {
+        if kind != PredictionKind::EventOptimistic {
+            let config: PoolConfig = env
+                .storage()
+                .instance()
+                .get(&DataKey::Config)
+                .ok_or(Error::NotInitialized)?;
+            fetch_guarded_price(&env, &config, &asset)?;
+        }
         create_prediction_inner(
             &env,
             creator,
@@ -635,6 +713,19 @@ impl WicklessPool {
             .persistent()
             .get(&DataKey::Prediction(market_id))
             .ok_or(Error::PredictionNotFound)?;
+        if market.resolved {
+            return Err(Error::PredictionAlreadyResolved);
+        }
+        let now = env.ledger().timestamp();
+        if market.cancelled || now >= market.expiry_ts.saturating_add(REFUND_GRACE_SEC) {
+            return Err(Error::PredictionClosed);
+        }
+        if now < market.expiry_ts {
+            return Err(Error::PredictionNotExpired);
+        }
+        if market.kind == PredictionKind::EventOptimistic {
+            return Err(Error::InvalidOutcomeCount);
+        }
         let quote = fetch_guarded_price(&env, &config, &market.asset)?;
         resolve_price_prediction_inner(&env, market_id, quote)
     }
@@ -693,15 +784,20 @@ impl WicklessPool {
     // -------------------------------------------------------------------------
 
     /// Lock your LP & leveraged-token withdrawals behind a NIST FIPS 204 ML-DSA-65 key.
+    /// Rejects Ed25519 overwrites while already locked so a compromised classic key cannot bypass PQ lock.
     pub fn enable_pq_vault(env: Env, owner: Address, pq_pk: BytesN<1952>) -> Result<(), Error> {
         owner.require_auth();
         let key = DataKey::PqVault(owner);
-        let prev_nonce = env
-            .storage()
-            .persistent()
-            .get::<DataKey, PqVaultLock>(&key)
-            .map(|l| l.nonce)
-            .unwrap_or(0);
+        let prev_nonce = if let Some(existing) =
+            env.storage().persistent().get::<DataKey, PqVaultLock>(&key)
+        {
+            if existing.locked {
+                return Err(Error::VaultLocked);
+            }
+            existing.nonce
+        } else {
+            0
+        };
         set_persistent(
             &env,
             &key,
@@ -718,7 +814,7 @@ impl WicklessPool {
     /// Unlock your Post-Quantum Vault by proving ownership of the ML-DSA-65 key on-chain.
     pub fn unlock_pq_vault(env: Env, owner: Address, pq_sig: BytesN<3309>) -> Result<(), Error> {
         owner.require_auth();
-        require_pq_if_locked(&env, &owner, 3u8, 0i128, Some(pq_sig))?;
+        require_pq_if_locked(&env, &owner, 3u8, 0u32, 0i128, Some(pq_sig))?;
         let key = DataKey::PqVault(owner);
         if let Some(mut lock) = env.storage().persistent().get::<DataKey, PqVaultLock>(&key) {
             lock.locked = false;
@@ -726,6 +822,45 @@ impl WicklessPool {
         }
         bump_instance(&env);
         Ok(())
+    }
+
+    /// Admin emergency circuit breaker (blocks new deposits/buys/bets while withdrawals & sells remain open).
+    pub fn set_paused(env: Env, paused: bool) -> Result<(), Error> {
+        let mut config: PoolConfig = env
+            .storage()
+            .instance()
+            .get(&DataKey::Config)
+            .ok_or(Error::NotInitialized)?;
+        config.admin.require_auth();
+        config.paused = paused;
+        env.storage().instance().set(&DataKey::Config, &config);
+        bump_instance(&env);
+        Ok(())
+    }
+
+    /// Sweep accumulated 20% protocol fee reserve to treasury without touching LP, trader, or prediction funds.
+    pub fn sweep_fee_reserve(env: Env, to: Address) -> Result<i128, Error> {
+        let config: PoolConfig = env
+            .storage()
+            .instance()
+            .get(&DataKey::Config)
+            .ok_or(Error::NotInitialized)?;
+        config.admin.require_auth();
+        let mut state: PoolState = env
+            .storage()
+            .instance()
+            .get(&DataKey::State)
+            .ok_or(Error::NotInitialized)?;
+        let amount = state.fee_reserve_xlm;
+        if amount <= 0 {
+            return Err(Error::NothingToClaim);
+        }
+        state.fee_reserve_xlm = 0;
+        env.storage().instance().set(&DataKey::State, &state);
+        let token = TokenClient::new(&env, &config.token);
+        token.transfer(&env.current_contract_address(), &MuxedAddress::from(&to), &amount);
+        bump_instance(&env);
+        Ok(amount)
     }
 
     // -------------------------------------------------------------------------
@@ -876,6 +1011,7 @@ impl WicklessPool {
                 latest_ts,
             },
         );
+        bump_instance(&env);
         Ok(())
     }
 }

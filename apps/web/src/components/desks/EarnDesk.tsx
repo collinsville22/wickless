@@ -7,7 +7,7 @@ import { RollingNumber } from "../ui/RollingNumber";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
 import { SlidingTabs } from "../ui/SlidingTabs";
 import { SmoothCollapse } from "../ui/SmoothCollapse";
-import { formatXlm, middleTruncate } from "../../lib/format";
+import { formatXlm, middleTruncate, stroopsToInputString } from "../../lib/format";
 import {
   bucketExposureXlm,
   computeMaxWithdrawableLpXlm,
@@ -17,11 +17,14 @@ import {
   GAS_BUFFER_STROOPS,
 } from "../../lib/math";
 import {
+  bytesEqual,
   encodeMuxedContractW,
   LeverageBucket,
+  PoolConfig,
   PoolState,
   PqVaultLock,
   PredictionMarket,
+  readExistingPqPublicKey,
 } from "../../lib/stellar";
 import { parseMuxId, parsePositiveDecimal } from "../../lib/validators";
 
@@ -29,6 +32,7 @@ interface EarnDeskProps {
   loading: boolean;
   contractId: string;
   poolState: PoolState | null;
+  poolConfig: PoolConfig | null;
   conserved: boolean | null;
   buckets: LeverageBucket[];
   predictions: PredictionMarket[];
@@ -58,6 +62,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   loading,
   contractId,
   poolState,
+  poolConfig,
   conserved,
   buckets,
   predictions,
@@ -126,8 +131,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
       : Math.max(4, Math.min(96, Number((tradeFeesXlm * 100n) / totalFeesXlm)));
 
   const parsedAmount = parsePositiveDecimal(amountInput);
-  const amountStroops = parsedAmount.ok ? BigInt(Math.round(parsedAmount.value * 10_000_000)) : 0n;
+  const amountStroops = parsedAmount.ok ? parsedAmount.stroops : 0n;
   const parsedMux = parseMuxId(muxIdStr);
+
+  const pqKeyMismatch =
+    Boolean(pqLock?.locked) && !bytesEqual(pqLock?.pq_pk, readExistingPqPublicKey());
 
   const muxPreview = useMemo(() => {
     if (!parsedMux.ok) return null;
@@ -169,19 +177,19 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     availableDepositStroops,
   ]);
 
+  const depositOverLimit =
+    side === "deposit" &&
+    parsedAmount.ok &&
+    userXlmBalance !== null &&
+    amountStroops > availableDepositStroops;
+
   const muxError = useMuxed && muxTouched && !parsedMux.ok ? parsedMux.error : null;
 
   const handleSideChange = (nextSide: "deposit" | "withdraw") => {
     setSide(nextSide);
     setAmountTouched(false);
     if (nextSide === "withdraw") {
-      const cap = maxWithdrawableShares;
-      if (cap > 0n) {
-        const sh = Number(cap) / 10_000_000;
-        setAmountInput(sh.toFixed(4).replace(/0+$/, "").replace(/\.$/, ""));
-      } else {
-        setAmountInput("0");
-      }
+      setAmountInput(stroopsToInputString(maxWithdrawableShares, 4));
     } else {
       setAmountInput("250");
     }
@@ -192,12 +200,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     if (side === "deposit") {
       const base = userXlmBalance !== null ? availableDepositStroops : 2_500_000_000n;
       const target = (base * BigInt(pct)) / 100n;
-      const xlm = Number(target) / 10_000_000;
-      setAmountInput(xlm > 0 ? xlm.toFixed(2).replace(/\.00$/, "") : "50");
+      setAmountInput(stroopsToInputString(target, 2));
     } else {
       const target = (maxWithdrawableShares * BigInt(pct)) / 100n;
-      const sh = Number(target) / 10_000_000;
-      setAmountInput(sh > 0 ? sh.toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "0");
+      setAmountInput(stroopsToInputString(target, 4));
     }
   };
 
@@ -207,10 +213,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     setMuxTouched(true);
     if (!parsedAmount.ok) return;
     if (side === "deposit") {
-      if (useMuxed && !parsedMux.ok) return;
+      if (Boolean(poolConfig?.paused) || depositOverLimit || (useMuxed && !parsedMux.ok)) return;
       onDepositLp(parsedAmount.value, useMuxed, parsedMux.ok ? parsedMux.value : 42n);
     } else {
-      if (amountStroops <= 0n || amountStroops > maxWithdrawableShares) return;
+      if (pqKeyMismatch || amountStroops <= 0n || amountStroops > maxWithdrawableShares) return;
       onWithdrawLp(amountStroops);
     }
   };
@@ -566,10 +572,23 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               </div>
             )}
 
+            {side === "deposit" && Boolean(poolConfig?.paused) && (
+              <div className="field-error" role="alert">
+                Protocol deposits are temporarily paused. Withdrawals remain open.
+              </div>
+            )}
+
             {side === "withdraw" && pqLock?.locked && (
-              <div className="row-inline" style={{ fontSize: "12px", color: "var(--pq)" }}>
+              <div
+                className="row-inline"
+                style={{ fontSize: "12px", color: pqKeyMismatch ? "var(--short)" : "var(--pq)" }}
+              >
                 <Lock size={12} aria-hidden="true" />
-                <span>PQ Vault armed — Withdraw auto-signs ML-DSA-65 proof.</span>
+                <span>
+                  {pqKeyMismatch
+                    ? "PQ Vault key mismatch — unlock from the browser that armed this vault."
+                    : "PQ Vault armed — Withdraw auto-signs ML-DSA-65 proof."}
+                </span>
               </div>
             )}
 
@@ -601,8 +620,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               disabled={
                 Boolean(busy) ||
                 !parsedAmount.ok ||
-                (side === "deposit" && useMuxed && !parsedMux.ok) ||
-                (side === "withdraw" && (maxWithdrawableShares <= 0n || amountStroops > maxWithdrawableShares))
+                (side === "deposit" &&
+                  (Boolean(poolConfig?.paused) || depositOverLimit || (useMuxed && !parsedMux.ok))) ||
+                (side === "withdraw" &&
+                  (pqKeyMismatch || maxWithdrawableShares <= 0n || amountStroops > maxWithdrawableShares))
               }
             />
           </form>

@@ -1,14 +1,28 @@
-export function parsePositiveDecimal(raw: string): { ok: true; value: number } | { ok: false; error: string } {
+const MAX_STROOPS = 10_000_000_000_000_000_000n; // 1T XLM / USD cap
+
+export function parsePositiveDecimalToStroops(
+  raw: string
+): { ok: true; value: number; stroops: bigint } | { ok: false; error: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { ok: false, error: "Enter an amount." };
-  if (!/^\d+(\.\d{0,7})?$/.test(trimmed)) {
-    return { ok: false, error: "Enter a valid positive number (max 7 decimals)." };
+  if (!/^(\d{1,12}(\.\d{0,7})?|\.\d{1,7})$/.test(trimmed)) {
+    return { ok: false, error: "Enter a valid positive number (max 12 digits, 7 decimals)." };
   }
-  const value = Number(trimmed);
-  if (!Number.isFinite(value) || value <= 0) {
+  const [wholeStr = "0", fracStr = ""] = trimmed.split(".");
+  const stroops = BigInt(wholeStr || "0") * 10_000_000n + BigInt(fracStr.padEnd(7, "0"));
+  if (stroops <= 0n) {
     return { ok: false, error: "Amount must be greater than zero." };
   }
-  return { ok: true, value };
+  if (stroops > MAX_STROOPS) {
+    return { ok: false, error: "Amount exceeds maximum supported limit." };
+  }
+  return { ok: true, value: Number(stroops) / 10_000_000, stroops };
+}
+
+export function parsePositiveDecimal(
+  raw: string
+): { ok: true; value: number; stroops: bigint } | { ok: false; error: string } {
+  return parsePositiveDecimalToStroops(raw);
 }
 
 export function parseMuxId(raw: string): { ok: true; value: bigint } | { ok: false; error: string } {

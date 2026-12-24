@@ -44,17 +44,34 @@ export function SlidingTabs<T extends string>({
     setMetric({ x: el.offsetLeft, w: el.offsetWidth, ready: true });
   };
 
+  const labelsKey = items.map((item) => item.label).join("|");
+
   useLayoutEffect(() => {
     measure();
-  }, [activeIdx, items.length, value]);
+  }, [activeIdx, items.length, value, labelsKey]);
 
   useEffect(() => {
     const node = listRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
+    const activeBtn = btnRefs.current[activeIdx];
+    let cancelled = false;
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) measure();
+      });
+    }
+    if (!node || typeof ResizeObserver === "undefined") {
+      return () => {
+        cancelled = true;
+      };
+    }
     const ro = new ResizeObserver(() => measure());
     ro.observe(node);
-    return () => ro.disconnect();
-  }, [activeIdx, items.length]);
+    if (activeBtn) ro.observe(activeBtn);
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+    };
+  }, [activeIdx, items.length, labelsKey]);
 
   const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
     let nextIdx: number | null = null;

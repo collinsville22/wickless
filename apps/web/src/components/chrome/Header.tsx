@@ -89,6 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         setWalletMenuOpen(false);
         setOracleOpen(false);
       }
@@ -150,7 +151,15 @@ export const Header: React.FC<HeaderProps> = ({
     let count = 0;
     for (const m of predictions) {
       const pos = userPredictionPositions[Number(m.id)];
-      if (pos && pos.totalStake > 0n && !pos.claimed) count += 1;
+      if (!pos || pos.totalStake <= 0n || pos.claimed) continue;
+      if (!m.resolved) {
+        count += 1;
+      } else {
+        const winIdx = Number(m.winning_outcome);
+        const winStake = pos.stakesByOutcome[winIdx] ?? 0n;
+        const winPool = m.outcome_stakes[winIdx] ?? 0n;
+        if (winStake > 0n || winPool === 0n) count += 1;
+      }
     }
     return count;
   }, [predictions, userPredictionPositions]);

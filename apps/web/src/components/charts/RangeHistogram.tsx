@@ -50,7 +50,9 @@ export const RangeHistogram: React.FC<RangeHistogramProps> = ({
         const mine = userStakes?.[idx] ?? 0n;
         const pct = total > 0n ? Number((stake * 1000n) / total) / 10 : 0;
         const fillW = total > 0n ? (stake > 0n ? Math.max(3, pct) : 0) : 0;
-        const mult = total > 0n && stake > 0n ? `${(Number(total) / Number(stake)).toFixed(2)}x` : "Open";
+        const rawMult = total > 0n && stake > 0n ? Number(total) / Number(stake) : null;
+        const mult =
+          rawMult === null ? "Open" : rawMult >= 1000 ? ">999x" : `${rawMult.toFixed(2)}x`;
         const isSelected = selectedOutcome === idx;
         const isSpotHere = spotBucketIdx === idx;
         const isWinner = winningOutcome === idx;

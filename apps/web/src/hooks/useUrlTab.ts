@@ -8,12 +8,14 @@ function readUrlState(): { tab: WorkspaceTab; marketId: number | null } {
   if (typeof window === "undefined") return { tab: "trade", marketId: null };
   const params = new URLSearchParams(window.location.search);
   const rawTab = params.get("tab");
+  const rawMarket = params.get("market");
+  const parsedMarket = rawMarket !== null && /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
   const tab: WorkspaceTab =
     rawTab && (VALID_TABS as readonly string[]).includes(rawTab)
       ? (rawTab as WorkspaceTab)
+      : parsedMarket !== null
+      ? "predict"
       : "trade";
-  const rawMarket = params.get("market");
-  const parsedMarket = rawMarket !== null && /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
   return { tab, marketId: tab === "predict" ? parsedMarket : null };
 }
 
@@ -26,17 +28,21 @@ export function useUrlTab(): {
   const [state, setState] = useState(readUrlState);
 
   const syncUrl = useCallback((nextTab: WorkspaceTab, nextMarket: number | null) => {
-    setState({ tab: nextTab, marketId: nextTab === "predict" ? nextMarket : null });
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", nextTab);
-      if (nextTab === "predict" && nextMarket !== null) {
-        url.searchParams.set("market", String(nextMarket));
-      } else {
-        url.searchParams.delete("market");
+    const normalizedMarket = nextTab === "predict" ? nextMarket : null;
+    setState((prev) => {
+      if (prev.tab === nextTab && prev.marketId === normalizedMarket) return prev;
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", nextTab);
+        if (nextTab === "predict" && normalizedMarket !== null) {
+          url.searchParams.set("market", String(normalizedMarket));
+        } else {
+          url.searchParams.delete("market");
+        }
+        window.history.pushState({}, "", url.toString());
       }
-      window.history.replaceState({}, "", url.toString());
-    }
+      return { tab: nextTab, marketId: normalizedMarket };
+    });
   }, []);
 
   const setTab = useCallback(

@@ -25,11 +25,11 @@
 
   /* Opaque Inks & Icons (Never translucent rgba on SVGs to avoid onion-skin overlap) */
   --ink: #111113;
-  --ink-secondary: #52525b;
-  --ink-muted: #7c7c85;
-  --ink-faint: #a1a1aa;
-  --icon: #686870;
-  --icon-faint: #b4b4bc;
+  --ink-secondary: #4a4a53;
+  --ink-muted: #62626b;
+  --ink-faint: #75757f;
+  --icon: #5c5c65;
+  --icon-faint: #9898a1;
 
   /* 1 Brand Voltage (<3% Viewport Budget): Clearinghouse Cobalt */
   --pq: #2147d8;

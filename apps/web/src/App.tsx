@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import deployment from "../../../deployments/testnet.json";
 import { KeyedStressReplay } from "./components/charts/WickStressChart";
@@ -15,14 +15,18 @@ import { useWicklessData } from "./hooks/useWicklessData";
 import { translateSorobanError } from "./lib/errors";
 import { formatXlm, middleTruncate } from "./lib/format";
 import {
+  bytesEqual,
   connectFreighterWallet,
   encodeMuxedContractW,
   ensureDemoWallet,
   EXPLORER_CONTRACT_BASE,
   getOrCreatePqKeypair,
   invokeContract,
+  PqVaultLock,
   readContract,
+  readExistingPqKeypair,
   resetDemoWallet,
+  rpcServer,
   scAddr,
   scBytes,
   scI128,
@@ -58,6 +62,7 @@ export default function App() {
   const { tab, marketId, setTab, setMarketId } = useUrlTab();
   const [wallet, setWallet] = useState<WalletSession | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const busyRef = useRef<boolean>(false);
   const [receipt, setReceipt] = useState<ReceiptNotice | null>(null);
   const [stressReplay, setStressReplay] = useState<KeyedStressReplay | null>(null);
   const [muxIdStr, setMuxIdStr] = useState<string>("42");
@@ -140,7 +145,7 @@ export default function App() {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
-      if (inEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (inEditable || e.metaKey || e.ctrlKey || e.altKey || libraryOpen || activityOpen) return;
 
       if (e.key === "/") {
         e.preventDefault();
@@ -160,7 +165,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setTab]);
+  }, [setTab, libraryOpen, activityOpen]);
 
   const ensureSigner = useCallback(async (): Promise<WalletSession> => {
     if (wallet) return wallet;
@@ -174,6 +179,8 @@ export default function App() {
       label: string,
       fn: (w: WalletSession) => Promise<{ notice: ReceiptNotice; value?: T }>
     ): Promise<T | null> => {
+      if (busyRef.current) return null;
+      busyRef.current = true;
       setBusy(label);
       setReceipt(null);
       try {
@@ -195,6 +202,7 @@ export default function App() {
         recordActivity(label, errNotice);
         return null;
       } finally {
+        busyRef.current = false;
         setBusy(null);
       }
     },
@@ -203,6 +211,8 @@ export default function App() {
 
   // --- Wallet Controls ---
   const handleConnectFreighter = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy("Connect Freighter");
     try {
       const session = await connectFreighterWallet();
@@ -212,7 +222,6 @@ export default function App() {
         title: "Freighter Wallet Connected",
         detail: `Active Testnet signer: ${middleTruncate(session.publicKey, 8, 6)}`,
       });
-      await refresh(session.publicKey);
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -222,11 +231,14 @@ export default function App() {
         rawError: translated.raw,
       });
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   };
 
   const handleConnectDemo = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy("Demo Sponsor");
     try {
       const session = await ensureDemoWallet();
@@ -236,7 +248,6 @@ export default function App() {
         title: "Testnet Demo Sponsor Ready",
         detail: `Auto-funded Stellar Testnet account ${middleTruncate(session.publicKey, 8, 6)}. Ready for 1-click transactions.`,
       });
-      await refresh(session.publicKey);
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -246,11 +257,14 @@ export default function App() {
         rawError: translated.raw,
       });
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   };
 
   const handleResetDemo = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy("Reset Demo");
     try {
       const session = await resetDemoWallet();
@@ -260,7 +274,6 @@ export default function App() {
         title: "Fresh Demo Account Funded",
         detail: `Created and funded new Testnet account ${middleTruncate(session.publicKey, 8, 6)} with 10,000 XLM via Friendbot.`,
       });
-      await refresh(session.publicKey);
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -270,6 +283,7 @@ export default function App() {
         rawError: translated.raw,
       });
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   };
@@ -310,7 +324,6 @@ export default function App() {
 
   const handleTestUnsignedRefusal = () =>
     void runAction("Test On-Chain Refusal", async (w) => {
-      const pq = getOrCreatePqKeypair();
       const curLp = await readContract<bigint>(
         CONTRACT_ID,
         "get_lp_shares",
@@ -323,10 +336,21 @@ export default function App() {
           scI128(xlmToStroops(50)),
         ]);
       }
-      const lockRes = await invokeContract(w, CONTRACT_ID, "enable_pq_vault", [
-        scAddr(w.publicKey),
-        scBytes(pq.publicKey),
-      ]);
+      const existingLock = await readContract<PqVaultLock | null>(
+        CONTRACT_ID,
+        "get_pq_vault",
+        [scAddr(w.publicKey)],
+        w.publicKey
+      ).catch(() => null);
+      let lockTxHash: string | undefined;
+      if (!existingLock?.locked) {
+        const pq = getOrCreatePqKeypair();
+        const lockRes = await invokeContract(w, CONTRACT_ID, "enable_pq_vault", [
+          scAddr(w.publicKey),
+          scBytes(pq.publicKey),
+        ]);
+        lockTxHash = lockRes.txHash;
+      }
       try {
         await invokeContract(w, CONTRACT_ID, "withdraw_lp", [
           scAddr(w.publicKey),
@@ -347,8 +371,8 @@ export default function App() {
             tone: "refusal",
             title: `On-Chain Refusal Verified — ${translated.headline}`,
             detail:
-              "Armed ML-DSA-65 Vault Lock on Stellar Testnet, then attempted an unsigned withdrawal. The Soroban contract rejected it live.",
-            txHash: lockRes.txHash,
+              "Verified ML-DSA-65 Vault Lock is armed on Stellar Testnet, then attempted an unsigned withdrawal. The Soroban contract rejected it live.",
+            txHash: lockTxHash,
             rawError: translated.raw,
           },
         };
@@ -357,7 +381,11 @@ export default function App() {
 
   const handleTestCapRefusal = () =>
     void runAction("Test Cap Refusal", async (w) => {
-      const oversized = (data.poolState?.lp_xlm ?? xlmToStroops(10_000)) * 2n;
+      const baseLp =
+        data.poolState && data.poolState.lp_xlm > 0n
+          ? data.poolState.lp_xlm
+          : xlmToStroops(10_000);
+      const oversized = baseLp * 2n;
       try {
         await readContract(
           CONTRACT_ID,
@@ -407,9 +435,28 @@ export default function App() {
   const handleSellToken = (bucketId: number, shares: bigint) =>
     void runAction("Sell Token", async (w) => {
       let sig: Uint8Array | null = null;
-      if (data.pqLock?.locked) {
-        const pq = getOrCreatePqKeypair();
-        sig = signPqVaultAction(CONTRACT_ID, w.publicKey, data.pqLock.nonce, 2, shares, pq.secretKey);
+      const liveLock = await readContract<PqVaultLock | null>(
+        CONTRACT_ID,
+        "get_pq_vault",
+        [scAddr(w.publicKey)],
+        w.publicKey
+      ).catch(() => data.pqLock);
+      if (liveLock?.locked) {
+        const pq = readExistingPqKeypair();
+        if (!pq || !bytesEqual(liveLock.pq_pk, pq.publicKey)) {
+          throw new Error(
+            "Error(Contract, #16): Local browser ML-DSA-65 key does not match the on-chain PQ Vault lock."
+          );
+        }
+        sig = signPqVaultAction(
+          CONTRACT_ID,
+          w.publicKey,
+          liveLock.nonce,
+          2,
+          bucketId,
+          shares,
+          pq.secretKey
+        );
       }
       const res = await invokeContract(w, CONTRACT_ID, "sell_token", [
         scAddr(w.publicKey),
@@ -452,7 +499,7 @@ export default function App() {
         scSym(asset),
         scI128(BigInt(leverage)),
       ]);
-      const bucketId = typeof res.result === "number" ? res.result : Number(res.result ?? 0);
+      const bucketId = res.result != null ? Number(res.result) : undefined;
       return {
         value: bucketId,
         notice: {
@@ -515,14 +562,29 @@ export default function App() {
     thresholdsE7: bigint[];
     outcomeCount: number;
     durationSec: number;
+    exactExpiryTs?: number;
   }): Promise<number | null> =>
     runAction<number>("Create Market", async (w) => {
-      const latestTs = Math.max(
+      let ledgerNow = Math.floor(Date.now() / 1000);
+      try {
+        const latest = await rpcServer.getLatestLedger();
+        const closeTime = (latest as unknown as { closeTime?: number | string }).closeTime;
+        if (closeTime) {
+          const parsed = Number(closeTime);
+          if (Number.isFinite(parsed) && parsed > 1_700_000_000) ledgerNow = parsed;
+        }
+      } catch {
+        // fallback to local wall clock + max known ledger timestamps
+      }
+      const baseNow = Math.max(
+        ledgerNow,
         Math.floor(Date.now() / 1000),
-        Number(data.poolState?.ema_depth_ts ?? 0n),
-        Number(data.quotes.BTC?.latest_ts ?? 0n)
+        Number(data.poolState?.ema_depth_ts ?? 0n)
       );
-      const expiry = BigInt(latestTs + params.durationSec);
+      const expiry =
+        params.exactExpiryTs && params.exactExpiryTs > baseNow + 30
+          ? BigInt(params.exactExpiryTs)
+          : BigInt(baseNow + Math.max(60, params.durationSec));
       const res = await invokeContract(w, CONTRACT_ID, "create_prediction", [
         scAddr(w.publicKey),
         scStr(params.title),
@@ -532,7 +594,7 @@ export default function App() {
         scU32(params.outcomeCount),
         scU64(expiry),
       ]);
-      const marketId = typeof res.result === "number" ? res.result : Number(res.result ?? 0);
+      const marketId = res.result != null ? Number(res.result) : undefined;
       return {
         value: marketId,
         notice: {
@@ -674,9 +736,28 @@ export default function App() {
   const handleWithdrawLp = (shares: bigint) =>
     void runAction("Withdraw Earn Pool", async (w) => {
       let sig: Uint8Array | null = null;
-      if (data.pqLock?.locked) {
-        const pq = getOrCreatePqKeypair();
-        sig = signPqVaultAction(CONTRACT_ID, w.publicKey, data.pqLock.nonce, 1, shares, pq.secretKey);
+      const liveLock = await readContract<PqVaultLock | null>(
+        CONTRACT_ID,
+        "get_pq_vault",
+        [scAddr(w.publicKey)],
+        w.publicKey
+      ).catch(() => data.pqLock);
+      if (liveLock?.locked) {
+        const pq = readExistingPqKeypair();
+        if (!pq || !bytesEqual(liveLock.pq_pk, pq.publicKey)) {
+          throw new Error(
+            "Error(Contract, #16): Local browser ML-DSA-65 key does not match the on-chain PQ Vault lock."
+          );
+        }
+        sig = signPqVaultAction(
+          CONTRACT_ID,
+          w.publicKey,
+          liveLock.nonce,
+          1,
+          0,
+          shares,
+          pq.secretKey
+        );
       }
       const res = await invokeContract(w, CONTRACT_ID, "withdraw_lp", [
         scAddr(w.publicKey),
@@ -716,9 +797,20 @@ export default function App() {
 
   const handleUnlockPqVault = () =>
     void runAction("Unlock PQ Vault", async (w) => {
-      const pq = getOrCreatePqKeypair();
-      const nonce = data.pqLock?.nonce ?? 0n;
-      const sig = signPqVaultAction(CONTRACT_ID, w.publicKey, nonce, 3, 0n, pq.secretKey);
+      const liveLock = await readContract<PqVaultLock | null>(
+        CONTRACT_ID,
+        "get_pq_vault",
+        [scAddr(w.publicKey)],
+        w.publicKey
+      ).catch(() => data.pqLock);
+      const pq = readExistingPqKeypair();
+      if (!pq || (liveLock && !bytesEqual(liveLock.pq_pk, pq.publicKey))) {
+        throw new Error(
+          "Error(Contract, #16): Local browser ML-DSA-65 key does not match the on-chain PQ Vault lock."
+        );
+      }
+      const nonce = liveLock?.nonce ?? 0n;
+      const sig = signPqVaultAction(CONTRACT_ID, w.publicKey, nonce, 3, 0, 0n, pq.secretKey);
       const res = await invokeContract(w, CONTRACT_ID, "unlock_pq_vault", [
         scAddr(w.publicKey),
         scBytes(sig),
@@ -815,6 +907,7 @@ export default function App() {
               userXlmBalance={data.userXlmBalance}
               pqLock={data.pqLock}
               nowSec={nowSec}
+              lastSyncedAt={data.lastSyncedAt}
               stressReplay={stressReplay}
               busy={busy}
               onBuyToken={handleBuyToken}
@@ -831,6 +924,7 @@ export default function App() {
               contractId={CONTRACT_ID}
               nativeTokenId={NATIVE_TOKEN_ID}
               activeMarketId={marketId}
+              overlayOpen={libraryOpen || activityOpen}
               onOpenMarket={setMarketId}
               predictions={data.predictions}
               userPredictionPositions={data.userPredictionPositions}
@@ -838,6 +932,7 @@ export default function App() {
               poolConfig={data.poolConfig}
               userXlmBalance={data.userXlmBalance}
               nowSec={nowSec}
+              lastSyncedAt={data.lastSyncedAt}
               busy={busy}
               onMergeQuotes={mergeQuotes}
               onBet={handleBet}
@@ -856,6 +951,7 @@ export default function App() {
               loading={status === "loading"}
               contractId={CONTRACT_ID}
               poolState={data.poolState}
+              poolConfig={data.poolConfig}
               conserved={data.conserved}
               buckets={data.buckets}
               predictions={data.predictions}

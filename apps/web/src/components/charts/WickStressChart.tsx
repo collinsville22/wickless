@@ -165,10 +165,12 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
 
   const scrubFromClientX = (svg: SVGSVGElement, clientX: number) => {
     const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const relX = ((clientX - rect.left) / rect.width) * W;
+    if (!Number.isFinite(relX)) return;
     const clamped = Math.max(PAD.left, Math.min(W - PAD.right, relX));
-    const idx = Math.round(((clamped - PAD.left) / plotW) * (spotPath.length - 1));
-    setHoverIdx(idx);
+    const rawIdx = Math.round(((clamped - PAD.left) / plotW) * (spotPath.length - 1));
+    setHoverIdx(Math.max(0, Math.min(spotPath.length - 1, rawIdx)));
   };
 
   const scenarioOptions = useMemo(
@@ -361,7 +363,8 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
         <div className="kv-list" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "8px" }}>
           <div className="kv-row">
             <span className="kv-label">
-              On-Chain Replay ({formatSmartUsdE7(matchingReplay.start_price_e7)} →{" "}
+              On-Chain Reference (+3x Long -{spec.crashBps / 100}% Wick:{" "}
+              {formatSmartUsdE7(matchingReplay.start_price_e7)} →{" "}
               {formatSmartUsdE7(matchingReplay.crash_price_e7)})
             </span>
             <span className="kv-val mono">

@@ -14,7 +14,7 @@ export const ExposureSafetyGauge: React.FC<ExposureSafetyGaugeProps> = ({
   totalExposureXlm,
 }) => {
   // Matches contracts/wickless-pool/src/lib.rs: eff_depth = state.lp_xlm.min(state.ema_depth_xlm)
-  const effectiveDepth = emaDepthXlm > 0n && emaDepthXlm < lpXlm ? emaDepthXlm : lpXlm;
+  const effectiveDepth = emaDepthXlm < lpXlm ? emaDepthXlm : lpXlm;
   const maxAllowedExposure = (effectiveDepth * 8000n) / 10000n;
   const rawPct =
     effectiveDepth > 0n ? Number((totalExposureXlm * 10000n) / effectiveDepth) / 100 : 0;
@@ -41,7 +41,8 @@ export const ExposureSafetyGauge: React.FC<ExposureSafetyGaugeProps> = ({
           aria-label="Pool exposure against 80% safety cap"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={Number(rawPct.toFixed(1))}
+          aria-valuenow={Number(clampedPct.toFixed(1))}
+          aria-valuetext={`${rawPct.toFixed(1)}% of pool depth`}
         >
           <div className={`gauge-fill ${tone}`} style={{ width: `${clampedPct}%` }} />
           <div className="gauge-buffer" title="20% reserved idle liquidity buffer" />

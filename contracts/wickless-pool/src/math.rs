@@ -2,7 +2,7 @@ use soroban_sdk::Vec;
 
 use crate::types::{Error, BPS_DENOM, VIRTUAL_ASSETS, VIRTUAL_SHARES};
 
-/// Asymmetric Depth EMA ported cleanly from meridian-math/src/depth_ema.rs:
+/// Asymmetric Depth EMA:
 /// Fast-Down (alpha = 1.0, instant 1-ledger drop) / Slow-Up (1,800s EMA rise).
 /// Prevents flash-LP spoofing of exposure caps.
 pub fn update_asymmetric_depth_ema(prev_ema: i128, current_depth: i128, dt_sec: u64) -> i128 {
@@ -24,18 +24,21 @@ pub fn compute_mint_shares(deposit_assets: i128, total_shares: i128, total_asset
     num / den
 }
 
-/// ERC-4626 inflation-safe redeem assets with virtual offset.
+/// ERC-4626 inflation-safe redeem assets with virtual offset and exact full-exit dust clearing.
 pub fn compute_redeem_assets(burn_shares: i128, total_shares: i128, total_assets: i128) -> i128 {
     if burn_shares <= 0 || total_shares <= 0 || total_assets <= 0 {
         return 0;
+    }
+    if burn_shares >= total_shares {
+        return total_assets;
     }
     let num = burn_shares.saturating_mul(total_assets.saturating_add(VIRTUAL_ASSETS));
     let den = total_shares.saturating_add(VIRTUAL_SHARES);
     (num / den).min(total_assets)
 }
 
-/// Compute median and max-min spread in basis points across 2+ live oracle prices.
-/// Reverts with OracleUnavailable (<2 valid feeds) or OracleDivergence (> max_spread_bps).
+/// Compute median and max-min spread in basis points across available live oracle prices.
+/// Reverts with OracleUnavailable (0 valid feeds) or OracleDivergence (> max_spread_bps when >=2 feeds).
 pub fn compute_median_and_spread(
     prices: &Vec<i128>,
     max_spread_bps: i128,
@@ -89,9 +92,11 @@ pub fn compute_median_and_spread(
     Ok((median, spread_bps))
 }
 
-/// Anti-Wick Mark Slew & Twist Clamp ported cleanly from meridian-core/src/oracle.rs:
-/// 1. Micro-step slew cap: +/- 500 bps/sec (clamped to [1, 10] sec to prevent hiatus jumps)
-/// 2. 300s EMA twist guard: +/- 25% max single-update deviation from EMA
+/// Anti-Wick Mark Slew & Twist Clamp:
+/// 1. Same-ledger guard: dt_sec == 0 returns (prev_price, ema_price) unchanged.
+/// 2. Micro-step slew cap: +/- 500 bps/sec (clamped to [1, 5] sec => max +/- 25% per step,
+///    preserving |3x * 25%| = 75% < 99% floor so opposite long/short buckets stay symmetric).
+/// 3. 300s EMA twist guard: +/- 25% max single-update deviation from EMA.
 pub fn clamp_wick_price(
     raw_median: i128,
     prev_price: i128,
@@ -101,9 +106,12 @@ pub fn clamp_wick_price(
     if prev_price <= 0 || ema_price <= 0 {
         return (raw_median, raw_median);
     }
+    if dt_sec == 0 {
+        return (prev_price, ema_price);
+    }
 
-    // Step 1: dt-scaled micro-step slew cap (5% per second, max 10s = 50%)
-    let dt_eff = (dt_sec as i128).clamp(1, 10);
+    // Step 1: dt-scaled micro-step slew cap (5% per second, max 5s = 25%)
+    let dt_eff = (dt_sec as i128).clamp(1, 5);
     let max_step = prev_price.saturating_mul(500 * dt_eff) / BPS_DENOM;
     let slew_clamped = raw_median.clamp(
         prev_price.saturating_sub(max_step).max(1),
@@ -129,6 +137,20 @@ pub fn clamp_wick_price(
 /// Dynamic execution fee = base_fee_bps + spread_bps / 2 (kills oracle-latency front-running).
 pub fn compute_exec_fee_bps(base_fee_bps: i128, spread_bps: i128) -> i128 {
     base_fee_bps.saturating_add(spread_bps / 2)
+}
+
+/// Additional anti-arbitrage lag fee when the slew/EMA guard clamps `safe_price` away from
+/// `raw_median`, preventing deterministic catch-up arbitrage against Earn Pool LPs.
+pub fn compute_lag_fee_bps(raw_median: i128, safe_price: i128, target_lev: i128) -> i128 {
+    if raw_median <= 0 || safe_price <= 0 || raw_median == safe_price {
+        return 0;
+    }
+    let gap = raw_median.saturating_sub(safe_price).abs();
+    let lag_bps = gap
+        .saturating_mul(target_lev.abs())
+        .saturating_mul(BPS_DENOM)
+        / safe_price;
+    lag_bps.min(5_000)
 }
 
 /// Exact zero-drift leveraged bucket PnL delta (XLM transferred from LP pool -> bucket if >0,

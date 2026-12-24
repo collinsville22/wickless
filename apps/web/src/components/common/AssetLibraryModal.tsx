@@ -65,10 +65,13 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
     return () => window.clearTimeout(t);
   }, [open]);
 
+  const quotesRef = useRef(quotes);
+  quotesRef.current = quotes;
+
   // Lazy-fetch missing Reflector SEP-40 live prices in batches of 5 when library opens
   useEffect(() => {
     if (!open || fetchedRef.current) return;
-    const missing = ORACLE_CATALOG.map((a) => a.symbol).filter((sym) => !quotes[sym]);
+    const missing = ORACLE_CATALOG.map((a) => a.symbol).filter((sym) => !quotesRef.current[sym]);
     if (missing.length === 0) {
       fetchedRef.current = true;
       return;
@@ -76,6 +79,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
     let cancelled = false;
     setFetchingCatalog(true);
     (async () => {
+      let resolvedCount = 0;
       try {
         for (let i = 0; i < missing.length; i += 5) {
           if (cancelled) return;
@@ -86,13 +90,18 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
           const batch: Record<string, OracleQuote> = {};
           chunk.forEach((sym, idx) => {
             const q = results[idx];
-            if (q) batch[sym] = q;
+            if (q) {
+              batch[sym] = q;
+              resolvedCount += 1;
+            }
           });
           if (!cancelled && Object.keys(batch).length > 0) {
             onMergeQuotes(batch);
           }
         }
-        fetchedRef.current = true;
+        if (!cancelled && resolvedCount === missing.length) {
+          fetchedRef.current = true;
+        }
       } finally {
         if (!cancelled) setFetchingCatalog(false);
       }
@@ -100,7 +109,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, quotes, poolConfig, onMergeQuotes]);
+  }, [open, poolConfig, onMergeQuotes]);
 
   const bucketByAssetLev = useMemo(() => {
     const map = new Map<string, LeverageBucket>();
@@ -159,6 +168,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
   }, [open, filteredAssets.length]);
 
   const executeRow = async (item: CatalogAsset) => {
+    if (busy) return;
     const existing = bucketByAssetLev.get(`${item.symbol}:${leverage}`);
     if (existing) {
       onSelectBucket(Number(existing.id));
@@ -175,6 +185,12 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIdx]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -186,13 +202,19 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
         e.preventDefault();
         setActiveIdx((i) => Math.max(0, i - 1));
       } else if (e.key === "Enter" && filteredAssets[activeIdx]) {
+        const active = document.activeElement;
+        const onSearchOrList =
+          active === searchRef.current ||
+          active === document.body ||
+          Boolean(listRef.current && active && listRef.current.contains(active));
+        if (!onSearchOrList) return;
         e.preventDefault();
         void executeRow(filteredAssets[activeIdx]);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, filteredAssets, activeIdx, leverage, bucketByAssetLev]);
+  }, [open, filteredAssets, activeIdx, leverage, bucketByAssetLev, busy]);
 
   if (!open) return null;
 

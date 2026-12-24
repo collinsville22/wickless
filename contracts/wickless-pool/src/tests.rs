@@ -9,7 +9,7 @@ use soroban_sdk::{
 use crate::types::{Error, OracleEndpoints, PredictionKind, PRICE_SCALE};
 use crate::{WicklessPool, WicklessPoolClient};
 
-fn setup<'a>() -> (Env, Address, Address, Address) {
+fn setup() -> (Env, Address, Address, Address) {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().set_timestamp(1_798_000_000);
@@ -259,6 +259,168 @@ fn test_pq_vault_blocks_unsigned_withdrawal() {
         pool.try_withdraw_lp(&lp, &shares, &None),
         Err(Ok(Error::VaultLocked))
     );
+    // C-1 regression: Ed25519 alone CANNOT overwrite an already-locked PQ Vault key!
+    let attacker_pk = BytesN::from_array(&env, &[9u8; 1952]);
+    assert_eq!(
+        pool.try_enable_pq_vault(&lp, &attacker_pk),
+        Err(Ok(Error::VaultLocked))
+    );
     assert!(pool.check_conservation());
     let _ = TokenClient::new(&env, &token_id).balance(&pool_id);
+}
+
+#[test]
+fn test_refund_blocks_cross_market_drain_and_post_grace_resolve() {
+    let (env, _admin, token_id, pool_id) = setup();
+    let pool = WicklessPoolClient::new(&env, &pool_id);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let carol = Address::generate(&env);
+    mint(&env, &token_id, &alice, 2_000_0000000);
+    mint(&env, &token_id, &bob, 2_000_0000000);
+    mint(&env, &token_id, &carol, 2_000_0000000);
+
+    let now = env.ledger().timestamp();
+    let mut strike = Vec::new(&env);
+    strike.push_back(95_000 * PRICE_SCALE);
+
+    // Market 0 (innocent long-dated pool) + Market 1 (short market left unresolved >24h)
+    let m0 = pool.create_prediction(
+        &carol,
+        &String::from_str(&env, "Innocent Long Market"),
+        &PredictionKind::PriceBinary,
+        &Symbol::new(&env, "BTC"),
+        &strike,
+        &2,
+        &(now + 200_000),
+    );
+    pool.bet_prediction(&carol, &m0, &0, &1_000_0000000);
+
+    let m1 = pool.create_prediction(
+        &alice,
+        &String::from_str(&env, "Short Unresolved Market"),
+        &PredictionKind::PriceBinary,
+        &Symbol::new(&env, "BTC"),
+        &strike,
+        &2,
+        &(now + 60),
+    );
+    pool.bet_prediction(&alice, &m1, &0, &500_0000000);
+    pool.bet_prediction(&bob, &m1, &1, &500_0000000);
+
+    // Advance past 24h refund grace period
+    let t_refund = now + 60 + 86_400 + 5;
+    env.ledger().set_timestamp(t_refund);
+    pool.set_test_price(&Symbol::new(&env, "BTC"), &(90_000 * PRICE_SCALE), &10, &3, &t_refund);
+
+    // Post-grace resolution MUST be rejected so Alice+Bob cannot combine refund + claim
+    assert_eq!(
+        pool.try_resolve_price_prediction(&m1),
+        Err(Ok(Error::PredictionClosed))
+    );
+
+    // Both Alice and Bob cleanly refund their exact net stakes; Carol's market stays 100% intact
+    let r_a = pool.refund_prediction(&alice, &m1);
+    let r_b = pool.refund_prediction(&bob, &m1);
+    assert_eq!(r_a, 495_0000000);
+    assert_eq!(r_b, 495_0000000);
+    assert_eq!(pool.get_prediction(&m1).total_staked_xlm, 0);
+    assert_eq!(pool.get_state().total_prediction_xlm, 990_0000000);
+    assert!(pool.check_conservation());
+}
+
+#[test]
+fn test_dispute_timeout_refunds_bonds_and_blocks_self_challenge() {
+    let (env, _admin, token_id, pool_id) = setup();
+    let pool = WicklessPoolClient::new(&env, &pool_id);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    mint(&env, &token_id, &alice, 500_0000000);
+    mint(&env, &token_id, &bob, 500_0000000);
+
+    let now = env.ledger().timestamp();
+    let ev = pool.create_prediction(
+        &alice,
+        &String::from_str(&env, "Disputed Event"),
+        &PredictionKind::EventOptimistic,
+        &Symbol::new(&env, "EVENT"),
+        &Vec::new(&env),
+        &2,
+        &(now + 30),
+    );
+    pool.bet_prediction(&alice, &ev, &0, &100_0000000);
+    pool.bet_prediction(&bob, &ev, &1, &100_0000000);
+
+    env.ledger().set_timestamp(now + 40);
+    pool.propose_event_outcome(&alice, &ev, &0);
+
+    // H-3: Proposer cannot self-challenge
+    assert_eq!(
+        pool.try_challenge_event_outcome(&alice, &ev),
+        Err(Ok(Error::Unauthorized))
+    );
+
+    pool.challenge_event_outcome(&bob, &ev);
+    assert_eq!(pool.get_state().total_bonds_xlm, 100_0000000);
+
+    // After 24h dispute timeout, refund cleanly returns both bonds & stakes
+    env.ledger().set_timestamp(now + 40 + 86_400 + 5);
+    let r_a = pool.refund_prediction(&alice, &ev);
+    let r_b = pool.refund_prediction(&bob, &ev);
+    assert_eq!(r_a, 99_0000000);
+    assert_eq!(r_b, 99_0000000);
+    assert_eq!(pool.get_state().total_bonds_xlm, 0);
+    assert!(pool.check_conservation());
+}
+
+#[test]
+fn test_depth_ema_flash_lp_guard_and_anomaly_withdraw_safety() {
+    let (env, admin, token_id, pool_id) = setup();
+    let pool = WicklessPoolClient::new(&env, &pool_id);
+
+    let lp1 = Address::generate(&env);
+    let lp2 = Address::generate(&env);
+    let trader = Address::generate(&env);
+    mint(&env, &token_id, &lp1, 10_000_0000000);
+    mint(&env, &token_id, &lp2, 100_000_0000000);
+    mint(&env, &token_id, &trader, 500_0000000);
+
+    pool.deposit_lp(&lp1, &10_000_0000000);
+    let btc3l = pool.launch_token(&admin, &Symbol::new(&env, "BTC3L"), &Symbol::new(&env, "BTC"), &3);
+
+    // H-5: After 40 minutes of inactivity, huge flash-LP deposit MUST NOT instantaneously jump ema_depth_xlm!
+    let t2 = env.ledger().timestamp() + 2_400;
+    env.ledger().set_timestamp(t2);
+    pool.set_test_price(&Symbol::new(&env, "BTC"), &(95_000 * PRICE_SCALE), &10, &3, &t2);
+    let flash_shares = pool.deposit_lp(&lp2, &50_000_0000000);
+    assert_eq!(pool.get_state().ema_depth_xlm, 10_000_0000000);
+
+    // H-6: Withdrawing LP principal MUST NOT trigger AnomalyPauseTriggered DoS!
+    pool.withdraw_lp(&lp2, &flash_shares, &None);
+    pool.sync_token(&btc3l);
+    assert_eq!(pool.get_config().anomaly_until, 0);
+
+    // H-2: Full bucket exit leaves 0 dust and 0 phantom exposure
+    let s = pool.buy_token(&trader, &btc3l, &200_0000000);
+    let t3 = env.ledger().timestamp() + 10;
+    env.ledger().set_timestamp(t3);
+    pool.set_test_price(&Symbol::new(&env, "BTC"), &(104_500 * PRICE_SCALE), &10, &3, &t3);
+    pool.sell_token(&trader, &btc3l, &s, &None);
+    assert_eq!(pool.get_bucket(&btc3l).bucket_xlm, 0);
+    assert_eq!(pool.get_state().total_exposure_xlm, 0);
+
+    // M-1: Admin pause & fee reserve sweep preserve conservation
+    pool.set_paused(&true);
+    assert_eq!(
+        pool.try_buy_token(&trader, &btc3l, &50_0000000),
+        Err(Ok(Error::Paused))
+    );
+    pool.set_paused(&false);
+    let treasury = Address::generate(&env);
+    let swept = pool.sweep_fee_reserve(&treasury);
+    assert!(swept > 0);
+    assert_eq!(pool.get_state().fee_reserve_xlm, 0);
+    assert!(pool.check_conservation());
 }

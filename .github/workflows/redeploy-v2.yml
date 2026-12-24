@@ -1,0 +1,52 @@
+name: Deploy Hardened Contract v2 & Seed Testnet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: redeploy-v2
+  cancel-in-progress: false
+
+jobs:
+  deploy-and-seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Stellar CLI (Protocol 30)
+        run: |
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C /usr/local/bin stellar
+          stellar --version
+      - name: Run Full Rust Security & Solvency Tests
+        run: cargo test --manifest-path contracts/wickless-pool/Cargo.toml
+      - name: Build Optimized Protocol 30 Soroban WASM
+        run: |
+          stellar contract build --manifest-path contracts/wickless-pool/Cargo.toml --optimize
+          ls -lh target/wasm32v1-none/release/*.wasm
+      - name: Install Stellar & ML-DSA-65 SDKs
+        run: |
+          npm --prefix apps/web install
+          ln -s "$PWD/apps/web/node_modules" "$PWD/node_modules"
+      - name: Deploy Hardened v2 Contract to Live Stellar Testnet
+        run: node scripts/deploy-testnet.mjs
+      - name: Seed 68+ Multi-Wallet Live Testnet Transactions
+        run: node scripts/seed-testnet-proof.mjs --force
+      - name: Independently Verify Live Conservation, TTL, Oracles & All Tx Hashes
+        run: node scripts/verify-testnet.mjs
+      - name: Commit & Push New deployments/testnet.json
+        run: |
+          git config user.name "collinsville22"
+          git config user.email "chiagoziemc7@gmail.com"
+          git add deployments/testnet.json
+          git commit -m "deploy: hardened Protocol 30 contract v2 with 68+ verified Testnet txs"
+          git push origin HEAD:main

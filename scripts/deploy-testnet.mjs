@@ -3,14 +3,19 @@
  * WICKLESS — Live Stellar Testnet (Protocol 30) Deployment & End-to-End Verification Script
  * Runs inside GitHub Codespaces (zero local PC builds).
  */
+import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as StellarSdk from "@stellar/stellar-sdk";
 
-const ROOT = process.cwd();
-const WASM_PATH = path.join(ROOT, "target/wasm32v1-none/release/wickless_pool.wasm");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+const OPT_WASM_PATH = path.join(ROOT, "target/wasm32v1-none/release/wickless_pool.optimized.wasm");
+const RAW_WASM_PATH = path.join(ROOT, "target/wasm32v1-none/release/wickless_pool.wasm");
+const WASM_PATH = fs.existsSync(OPT_WASM_PATH) ? OPT_WASM_PATH : RAW_WASM_PATH;
 const DEPLOYMENT_OUT = path.join(ROOT, "deployments/testnet.json");
 
 const ORACLES = {
@@ -139,7 +144,10 @@ async function main() {
   const nativeToken = runStellar(["contract", "id", "asset", "--asset", "native", "--network", "testnet"]);
   console.log("Native XLM SAC:", nativeToken);
 
-  // 2. Deploy contract
+  // 2. Deploy contract (prefer optimized WASM)
+  const wasmBytes = fs.readFileSync(WASM_PATH);
+  const wasmHash = crypto.createHash("sha256").update(wasmBytes).digest("hex");
+  console.log(`Deploying ${path.basename(WASM_PATH)} (${wasmBytes.length} bytes, sha256=${wasmHash})...`);
   const deployOut = execFileSync(
     "bash",
     ["-lc", `stellar contract deploy --wasm '${WASM_PATH}' --source '${adminKeyName}' --network testnet 2>&1`],
@@ -148,7 +156,6 @@ async function main() {
   const cidMatch = deployOut.match(/\b(C[A-Z2-7]{55})\b/);
   if (!cidMatch) throw new Error(`Deploy failed:\n${deployOut}`);
   const contractId = cidMatch[1];
-  const deployTxMatch = deployOut.match(/([0-9a-f]{64})/i);
   console.log("Deployed Contract ID:", contractId);
 
   // 3. Generate 3 real NIST FIPS 204 ML-DSA-65 referee keys + 1 PQ vault key
@@ -163,7 +170,6 @@ async function main() {
   ]);
 
   const txHashes = {};
-  if (deployTxMatch) txHashes.deploy = deployTxMatch[1];
 
   // 4. Initialize pool with live Reflector + RedStone oracles
   console.log("Initializing pool...");
@@ -192,10 +198,10 @@ async function main() {
   console.log("  XLM:", xlmQuote);
   console.log("  EUR:", eurQuote);
 
-  // 6. Deposit 4,000 XLM standard + 1,000 XLM via CAP-0084 W... Muxed Contract Address!
+  // 6. Deposit 6,500 XLM bootstrap + 1,000 XLM via CAP-0084 W... Muxed Contract Address!
   const dep1 = invokeAndExtractHash(contractId, adminKeyName, "deposit_lp", [
     "--from", adminAddr,
-    "--amount", "40000000000",
+    "--amount", "65000000000",
   ]);
   txHashes.deposit_lp = dep1.txHash;
   console.log("  deposit_lp tx:", dep1.txHash);
@@ -284,14 +290,15 @@ async function main() {
   ]);
   txHashes.enable_pq_vault = enPq.txHash;
 
-  // Build exact Soroban XDR message: contract_id_xdr || owner_xdr || nonce_be(0) || action_tag(3) || amount_be(0i128)
+  // Build exact Soroban XDR message: contract_id_xdr || owner_xdr || nonce_be(0) || action_tag(3) || target_id_be(0) || amount_be(0i128)
   const contractXdr = StellarSdk.Address.fromString(contractId).toScVal().toXDR();
   const ownerXdr = StellarSdk.Address.fromString(adminAddr).toScVal().toXDR();
   const nonceBuf = Buffer.alloc(8);
   nonceBuf.writeBigUInt64BE(0n);
   const tagBuf = Buffer.from([3]);
+  const targetBuf = Buffer.alloc(4, 0);
   const zeroI128 = Buffer.alloc(16, 0);
-  const msgBytes = Buffer.concat([contractXdr, ownerXdr, nonceBuf, tagBuf, zeroI128]);
+  const msgBytes = Buffer.concat([contractXdr, ownerXdr, nonceBuf, tagBuf, targetBuf, zeroI128]);
   const ctxBytes = Buffer.from("WICKLESS-V1-PQ-VAULT", "utf8");
 
   const pqSig = ml_dsa65.sign(msgBytes, vaultPq.secretKey, { context: ctxBytes });
@@ -317,6 +324,7 @@ async function main() {
     rpcUrl: "https://soroban-testnet.stellar.org",
     deployedAt: new Date().toISOString(),
     contractId,
+    wasmHash,
     nativeToken,
     muxedDemoAddress: muxW,
     oracles: ORACLES,

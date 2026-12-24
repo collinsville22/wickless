@@ -43,10 +43,16 @@ pub fn create_prediction_inner(
             if outcome_count != 2 || thresholds_e7.len() != 1 {
                 return Err(Error::InvalidOutcomeCount);
             }
+            if thresholds_e7.get(0).unwrap_or(0) <= 0 {
+                return Err(Error::InvalidAmount);
+            }
         }
         PredictionKind::PriceRange => {
             if thresholds_e7.len() != outcome_count - 1 {
                 return Err(Error::InvalidOutcomeCount);
+            }
+            if thresholds_e7.get(0).unwrap_or(0) <= 0 {
+                return Err(Error::InvalidAmount);
             }
             for i in 1..thresholds_e7.len() {
                 if thresholds_e7.get(i).unwrap_or(0) <= thresholds_e7.get(i - 1).unwrap_or(0) {
@@ -54,7 +60,11 @@ pub fn create_prediction_inner(
                 }
             }
         }
-        PredictionKind::EventOptimistic => {}
+        PredictionKind::EventOptimistic => {
+            if !thresholds_e7.is_empty() {
+                return Err(Error::InvalidAmount);
+            }
+        }
     }
 
     let mut state: PoolState = env
@@ -85,6 +95,7 @@ pub fn create_prediction_inner(
         total_staked_xlm: 0,
         fee_xlm: 0,
         resolved: false,
+        cancelled: false,
         winning_outcome: 0,
         resolved_price_e7: 0,
         proposal_active: false,
@@ -131,7 +142,7 @@ pub fn bet_prediction_inner(
         .get(&DataKey::Prediction(market_id))
         .ok_or(Error::PredictionNotFound)?;
 
-    if market.resolved || env.ledger().timestamp() >= market.expiry_ts {
+    if market.resolved || market.cancelled || env.ledger().timestamp() >= market.expiry_ts {
         return Err(Error::PredictionClosed);
     }
     if outcome >= market.outcome_count {
@@ -196,7 +207,11 @@ pub fn resolve_price_prediction_inner(
     if market.resolved {
         return Err(Error::PredictionAlreadyResolved);
     }
-    if env.ledger().timestamp() < market.expiry_ts {
+    let now = env.ledger().timestamp();
+    if market.cancelled || now >= market.expiry_ts.saturating_add(REFUND_GRACE_SEC) {
+        return Err(Error::PredictionClosed);
+    }
+    if now < market.expiry_ts {
         return Err(Error::PredictionNotExpired);
     }
 
@@ -256,7 +271,11 @@ pub fn propose_event_outcome_inner(
     if market.resolved {
         return Err(Error::PredictionAlreadyResolved);
     }
-    if env.ledger().timestamp() < market.expiry_ts {
+    let now = env.ledger().timestamp();
+    if market.cancelled || now >= market.expiry_ts.saturating_add(REFUND_GRACE_SEC) {
+        return Err(Error::PredictionClosed);
+    }
+    if now < market.expiry_ts {
         return Err(Error::PredictionNotExpired);
     }
     if market.proposal_active {
@@ -308,6 +327,9 @@ pub fn finalize_event_outcome_inner(env: &Env, market_id: u32) -> Result<u32, Er
 
     if !market.proposal_active {
         return Err(Error::NoActiveProposal);
+    }
+    if market.cancelled {
+        return Err(Error::PredictionClosed);
     }
     if market.disputed || market.resolved {
         return Err(Error::PredictionAlreadyResolved);
@@ -363,8 +385,14 @@ pub fn challenge_event_outcome_inner(
     if !market.proposal_active {
         return Err(Error::NoActiveProposal);
     }
+    if market.cancelled {
+        return Err(Error::PredictionClosed);
+    }
     if market.disputed || market.resolved {
         return Err(Error::PredictionAlreadyResolved);
+    }
+    if challenger == market.proposer {
+        return Err(Error::Unauthorized);
     }
     if env.ledger().timestamp() >= market.proposal_ts.saturating_add(config.challenge_window_sec) {
         return Err(Error::ChallengeWindowClosed);
@@ -420,6 +448,9 @@ pub fn resolve_dispute_pq_inner(
 
     if !market.disputed {
         return Err(Error::PredictionNotDisputed);
+    }
+    if market.cancelled {
+        return Err(Error::PredictionClosed);
     }
     if market.resolved {
         return Err(Error::PredictionAlreadyResolved);
@@ -501,6 +532,9 @@ pub fn claim_prediction_inner(
         .get(&DataKey::Prediction(market_id))
         .ok_or(Error::PredictionNotFound)?;
 
+    if market.cancelled {
+        return Err(Error::PredictionClosed);
+    }
     if !market.resolved {
         return Err(Error::PredictionNotResolved);
     }
@@ -551,7 +585,7 @@ pub fn claim_prediction_inner(
         .instance()
         .get(&DataKey::State)
         .ok_or(Error::NotInitialized)?;
-    let actual_payout = payout.min(state.total_prediction_xlm);
+    let actual_payout = payout.min(market.total_staked_xlm).min(state.total_prediction_xlm);
     state.total_prediction_xlm = state.total_prediction_xlm.saturating_sub(actual_payout);
 
     let token = TokenClient::new(env, &config.token);
@@ -579,16 +613,21 @@ pub fn refund_unresolved_inner(
         .instance()
         .get(&DataKey::Config)
         .ok_or(Error::NotInitialized)?;
-    let market: PredictionMarket = env
+    let mut market: PredictionMarket = env
         .storage()
         .persistent()
         .get(&DataKey::Prediction(market_id))
         .ok_or(Error::PredictionNotFound)?;
 
-    if market.resolved || market.proposal_active {
+    if market.resolved {
         return Err(Error::RefundNotReady);
     }
-    if env.ledger().timestamp() < market.expiry_ts.saturating_add(REFUND_GRACE_SEC) {
+    let now = env.ledger().timestamp();
+    let dispute_timed_out =
+        market.disputed && now >= market.proposal_ts.saturating_add(REFUND_GRACE_SEC);
+    let unresolved_timed_out =
+        !market.proposal_active && now >= market.expiry_ts.saturating_add(REFUND_GRACE_SEC);
+    if !market.cancelled && !unresolved_timed_out && !dispute_timed_out {
         return Err(Error::RefundNotReady);
     }
 
@@ -604,7 +643,11 @@ pub fn refund_unresolved_inner(
             .persistent()
             .get(&DataKey::PredictionBet(market_id, bettor.clone(), o))
             .unwrap_or(0);
-        refund = refund.saturating_add(s);
+        if s > 0 {
+            let prev_pool = market.outcome_stakes.get(o).unwrap_or(0);
+            market.outcome_stakes.set(o, prev_pool.saturating_sub(s));
+            refund = refund.saturating_add(s);
+        }
     }
     if refund <= 0 {
         return Err(Error::NothingToClaim);
@@ -617,16 +660,44 @@ pub fn refund_unresolved_inner(
         .instance()
         .get(&DataKey::State)
         .ok_or(Error::NotInitialized)?;
-    let actual = refund.min(state.total_prediction_xlm);
+    let token = TokenClient::new(env, &config.token);
+
+    // If a disputed event timed out without referee resolution, safely return both bonds once
+    if dispute_timed_out {
+        if market.proposer_bond > 0 {
+            let pb = market.proposer_bond;
+            market.proposer_bond = 0;
+            state.total_bonds_xlm = state.total_bonds_xlm.saturating_sub(pb);
+            token.transfer(
+                &env.current_contract_address(),
+                &MuxedAddress::from(&market.proposer),
+                &pb,
+            );
+        }
+        if market.challenger_bond > 0 {
+            let cb = market.challenger_bond;
+            market.challenger_bond = 0;
+            state.total_bonds_xlm = state.total_bonds_xlm.saturating_sub(cb);
+            token.transfer(
+                &env.current_contract_address(),
+                &MuxedAddress::from(&market.challenger),
+                &cb,
+            );
+        }
+    }
+
+    let actual = refund.min(market.total_staked_xlm).min(state.total_prediction_xlm);
+    market.cancelled = true;
+    market.total_staked_xlm = market.total_staked_xlm.saturating_sub(actual);
     state.total_prediction_xlm = state.total_prediction_xlm.saturating_sub(actual);
 
-    let token = TokenClient::new(env, &config.token);
     token.transfer(
         &env.current_contract_address(),
         &MuxedAddress::from(&bettor),
         &actual,
     );
 
+    set_persistent(env, &DataKey::Prediction(market_id), &market);
     env.storage().instance().set(&DataKey::State, &state);
     bump_instance(env);
 

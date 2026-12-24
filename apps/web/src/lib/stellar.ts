@@ -95,6 +95,7 @@ export interface PredictionMarket {
   total_staked_xlm: bigint;
   fee_xlm: bigint;
   resolved: boolean;
+  cancelled?: boolean;
   winning_outcome: number;
   resolved_price_e7: bigint;
   proposal_active: boolean;
@@ -223,6 +224,20 @@ export async function resetDemoWallet(): Promise<WalletSession> {
   return { mode: "demo", publicKey: kp.publicKey(), demoSecret: kp.secret() };
 }
 
+function extractFreighterError(err: unknown, fallback: string): string {
+  if (!err) return fallback;
+  if (typeof err === "string") return err;
+  if (
+    typeof err === "object" &&
+    "message" in err &&
+    typeof (err as { message?: unknown }).message === "string" &&
+    (err as { message: string }).message.trim().length > 0
+  ) {
+    return (err as { message: string }).message;
+  }
+  return fallback;
+}
+
 export async function connectFreighterWallet(): Promise<WalletSession> {
   const conn = await Freighter.isConnected();
   if (!conn.isConnected) {
@@ -230,7 +245,7 @@ export async function connectFreighterWallet(): Promise<WalletSession> {
   }
   const access = await Freighter.requestAccess();
   if (access.error || !access.address) {
-    throw new Error(access.error || "Freighter access was declined.");
+    throw new Error(`Freighter access declined: ${extractFreighterError(access.error, "User declined")}`);
   }
   try {
     const net = await Freighter.getNetwork();
@@ -269,26 +284,33 @@ export function readExistingPqPublicKey(): Uint8Array | null {
   try {
     const saved = localStorage.getItem(PQ_STORAGE_KEY);
     if (!saved) return null;
-    const parsed = JSON.parse(saved) as { pk: string };
-    return Uint8Array.from(Buffer.from(parsed.pk, "hex"));
+    const parsed = JSON.parse(saved) as { pk?: string };
+    if (!parsed.pk) return null;
+    const pk = Uint8Array.from(Buffer.from(parsed.pk, "hex"));
+    return pk.length === 1952 ? pk : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readExistingPqKeypair(): { publicKey: Uint8Array; secretKey: Uint8Array } | null {
+  try {
+    const saved = localStorage.getItem(PQ_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as { pk?: string; sk?: string };
+    if (!parsed.pk || !parsed.sk) return null;
+    const publicKey = Uint8Array.from(Buffer.from(parsed.pk, "hex"));
+    const secretKey = Uint8Array.from(Buffer.from(parsed.sk, "hex"));
+    if (publicKey.length !== 1952 || secretKey.length !== 4032) return null;
+    return { publicKey, secretKey };
   } catch {
     return null;
   }
 }
 
 export function getOrCreatePqKeypair(): { publicKey: Uint8Array; secretKey: Uint8Array } {
-  const saved = localStorage.getItem(PQ_STORAGE_KEY);
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved) as { pk: string; sk: string };
-      return {
-        publicKey: Uint8Array.from(Buffer.from(parsed.pk, "hex")),
-        secretKey: Uint8Array.from(Buffer.from(parsed.sk, "hex")),
-      };
-    } catch {
-      // regenerate below
-    }
-  }
+  const existing = readExistingPqKeypair();
+  if (existing) return existing;
   const kp = ml_dsa65.keygen();
   localStorage.setItem(
     PQ_STORAGE_KEY,
@@ -313,6 +335,7 @@ export function signPqVaultAction(
   ownerPublicKey: string,
   nonce: bigint,
   actionTag: number,
+  targetId: number,
   amountOrShares: bigint,
   secretKey: Uint8Array
 ): Uint8Array {
@@ -321,6 +344,8 @@ export function signPqVaultAction(
   const nonceBuf = Buffer.alloc(8);
   nonceBuf.writeBigUInt64BE(nonce);
   const tagBuf = Buffer.from([actionTag]);
+  const targetBuf = Buffer.alloc(4);
+  targetBuf.writeUInt32BE(targetId >>> 0, 0);
 
   const amtBuf = Buffer.alloc(16);
   const mask64 = (1n << 64n) - 1n;
@@ -329,7 +354,7 @@ export function signPqVaultAction(
   amtBuf.writeBigUInt64BE(hi, 0);
   amtBuf.writeBigUInt64BE(lo, 8);
 
-  const msg = Buffer.concat([contractXdr, ownerXdr, nonceBuf, tagBuf, amtBuf]);
+  const msg = Buffer.concat([contractXdr, ownerXdr, nonceBuf, tagBuf, targetBuf, amtBuf]);
   const ctx = Buffer.from("WICKLESS-V1-PQ-VAULT", "utf8");
   return ml_dsa65.sign(msg, secretKey, { context: ctx });
 }
@@ -595,6 +620,9 @@ export async function invokeContract(
   if (StellarSdk.rpc.Api.isSimulationError(sim)) {
     throw new Error(sim.error);
   }
+  if (StellarSdk.rpc.Api.isSimulationRestore(sim)) {
+    throw new Error("Contract ledger entry requires TTL restoration on Testnet before invoking.");
+  }
 
   const prepared = StellarSdk.rpc.assembleTransaction(tx, sim).build();
   let signedXdr: string;
@@ -605,9 +633,12 @@ export async function invokeContract(
   } else {
     const signed = await Freighter.signTransaction(prepared.toXDR(), {
       networkPassphrase: NETWORK_PASSPHRASE,
+      address: wallet.publicKey,
     });
     if (signed.error || !signed.signedTxXdr) {
-      throw new Error(signed.error || "Freighter signature rejected");
+      throw new Error(
+        `Freighter signature rejected: ${extractFreighterError(signed.error, "User declined")}`
+      );
     }
     signedXdr = signed.signedTxXdr;
   }
@@ -616,6 +647,9 @@ export async function invokeContract(
   const sendRes = await rpcServer.sendTransaction(finalTx);
   if (sendRes.status === "ERROR") {
     throw new Error(`Transaction rejected: ${JSON.stringify(sendRes.errorResult)}`);
+  }
+  if (sendRes.status === "TRY_AGAIN_LATER") {
+    throw new Error("TRY_AGAIN_LATER: Stellar Testnet RPC is busy. Please retry.");
   }
 
   for (let i = 0; i < 24; i++) {
@@ -626,7 +660,8 @@ export async function invokeContract(
       return { txHash: sendRes.hash, result: retval };
     }
     if (status.status === "FAILED") {
-      throw new Error(`Transaction failed on-chain (hash: ${sendRes.hash})`);
+      const diag = "resultXdr" in status && status.resultXdr ? ` (${String(status.resultXdr).slice(0, 120)})` : "";
+      throw new Error(`Transaction failed on-chain (hash: ${sendRes.hash})${diag}`);
     }
   }
   throw new Error(`Timed out waiting for tx ${sendRes.hash}`);

@@ -123,6 +123,12 @@ export function CustomSelect<T extends string | number>({
     if (open) updateMask();
   }, [open, filtered.length]);
 
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector<HTMLElement>(".cselect__opt--hi");
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, hiIdx]);
+
   return (
     <div className="cselect" ref={wrapRef}>
       <button

@@ -13,12 +13,15 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as StellarSdk from "@stellar/stellar-sdk";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
 const RPC_URL = process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
 const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
-const DEPLOYMENT_PATH = path.resolve(process.cwd(), "deployments/testnet.json");
+const DEPLOYMENT_PATH = path.join(REPO_ROOT, "deployments/testnet.json");
 const XLM = 10_000_000n;
 
 const rpcServer = new StellarSdk.rpc.Server(RPC_URL);
@@ -95,12 +98,22 @@ function encodeMuxedContractW(contractId, muxId) {
   return out;
 }
 
-function signPqVaultAction(contractId, ownerPublicKey, nonce, actionTag, amountOrShares, secretKey) {
+function signPqVaultAction(
+  contractId,
+  ownerPublicKey,
+  nonce,
+  actionTag,
+  targetId,
+  amountOrShares,
+  secretKey
+) {
   const contractXdr = StellarSdk.Address.fromString(contractId).toScVal().toXDR();
   const ownerXdr = StellarSdk.Address.fromString(ownerPublicKey).toScVal().toXDR();
   const nonceBuf = Buffer.alloc(8);
   nonceBuf.writeBigUInt64BE(nonce);
   const tagBuf = Buffer.from([actionTag]);
+  const targetBuf = Buffer.alloc(4);
+  targetBuf.writeUInt32BE(targetId >>> 0, 0);
 
   const amtBuf = Buffer.alloc(16);
   const mask64 = (1n << 64n) - 1n;
@@ -109,7 +122,7 @@ function signPqVaultAction(contractId, ownerPublicKey, nonce, actionTag, amountO
   amtBuf.writeBigUInt64BE(hi, 0);
   amtBuf.writeBigUInt64BE(lo, 8);
 
-  const msg = Buffer.concat([contractXdr, ownerXdr, nonceBuf, tagBuf, amtBuf]);
+  const msg = Buffer.concat([contractXdr, ownerXdr, nonceBuf, tagBuf, targetBuf, amtBuf]);
   const ctx = Buffer.from("WICKLESS-V1-PQ-VAULT", "utf8");
   return ml_dsa65.sign(msg, secretKey, { context: ctx });
 }
@@ -219,6 +232,10 @@ function serializeQuote(q) {
 async function main() {
   console.log("=== WICKLESS Live Stellar Testnet Multi-Wallet Proof Seeder ===");
   const dep = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
+  if (dep.seededAt && !process.argv.includes("--force")) {
+    console.log(`Contract ${dep.contractId} was already seeded at ${dep.seededAt}. Pass --force to re-seed.`);
+    return;
+  }
   const contractId = dep.contractId;
   console.log(`Target Contract: ${contractId}`);
 
@@ -375,13 +392,14 @@ async function main() {
     );
     record("seed_pq_enable_trader_b", enRes.txHash);
 
-    // Action tag 2 = sell_token, nonce = 0n
+    // Action tag 2 = sell_token (bound to xau3lId), nonce = 0n
     const pqSellShares = (mintedShares.seed_buy_xau3l_b * 35n) / 100n;
     const sellSig = signPqVaultAction(
       contractId,
       traderB.publicKey(),
       0n,
       2,
+      xau3lId,
       pqSellShares,
       pqKp.secretKey
     );
@@ -394,8 +412,8 @@ async function main() {
     );
     record("seed_pq_signed_sell_xau3l", pqSellRes.txHash);
 
-    // Action tag 3 = unlock_pq_vault, nonce = 1n, amount = 0n
-    const unlockSig = signPqVaultAction(contractId, traderB.publicKey(), 1n, 3, 0n, pqKp.secretKey);
+    // Action tag 3 = unlock_pq_vault (targetId = 0), nonce = 1n, amount = 0n
+    const unlockSig = signPqVaultAction(contractId, traderB.publicKey(), 1n, 3, 0, 0n, pqKp.secretKey);
     const pqUnlockRes = await sendTx(
       traderB,
       contractId,
@@ -520,7 +538,7 @@ async function main() {
     record(key, r.txHash);
   }
 
-  // Create 4 rich 7-day active markets while the 75s timer elapses!
+  // Create 4 rich 7-day active markets while the 105s timer elapses!
   const sevenDayExpiry = BigInt(Math.floor(Date.now() / 1000) + 7 * 86_400);
 
   // Active 1: SOL Up/Down Binary

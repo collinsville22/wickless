@@ -7,8 +7,8 @@ pub const TTL_EXTEND_TO: u32 = 2_592_000; // ~150 days
 pub const BPS_DENOM: i128 = 10_000;
 #[allow(dead_code)]
 pub const PRICE_SCALE: i128 = 10_000_000; // 1e7 fixed-point USD price
-pub const VIRTUAL_SHARES: i128 = 1_000_000;
-pub const VIRTUAL_ASSETS: i128 = 1_000_000;
+pub const VIRTUAL_SHARES: i128 = 1_000;
+pub const VIRTUAL_ASSETS: i128 = 1_000;
 pub const MAX_EXPOSURE_BPS: i128 = 8_000; // 80% hard OI / exposure cap vs LP pool
 pub const ANOMALY_LOSS_BPS: i128 = 800; // 8% 10-minute pool loss pause guard
 pub const ANOMALY_WINDOW_SEC: u64 = 600;
@@ -140,6 +140,7 @@ pub struct PredictionMarket {
     pub total_staked_xlm: i128,
     pub fee_xlm: i128,
     pub resolved: bool,
+    pub cancelled: bool,
     pub winning_outcome: u32,
     pub resolved_price_e7: i128,
     pub proposal_active: bool,

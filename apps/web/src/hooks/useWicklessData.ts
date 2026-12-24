@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   LeverageBucket,
   OracleQuote,
@@ -51,6 +51,14 @@ const EMPTY_DATA: WicklessLiveData = {
 
 const CORE_QUOTE_ASSETS = ["BTC", "ETH", "SOL", "XLM", "XAU", "EUR"];
 
+async function safeRead<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> {
+  try {
+    return { ok: true, value: await p };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function useWicklessData(
   contractId: string,
   walletPub: string | undefined,
@@ -64,6 +72,9 @@ export function useWicklessData(
   const [muxLpTotal, setMuxLpTotal] = useState<bigint>(0n);
   const [nowSec, setNowSec] = useState<number>(() => Math.floor(Date.now() / 1000));
 
+  const reqIdRef = useRef(0);
+  const prevWalletPubRef = useRef<string | undefined>(walletPub);
+
   useEffect(() => {
     const id = window.setInterval(() => {
       setNowSec(Math.floor(Date.now() / 1000));
@@ -71,30 +82,57 @@ export function useWicklessData(
     return () => window.clearInterval(id);
   }, []);
 
-  // Decoupled debounced mux sub-account lookup so editing Mux ID never triggers a full app RPC reload
+  // Immediately clear user-scoped positions when wallet switches or disconnects
   useEffect(() => {
+    if (prevWalletPubRef.current !== walletPub) {
+      prevWalletPubRef.current = walletPub;
+      setData((prev) => ({
+        ...prev,
+        userBucketShares: {},
+        userPredictionPositions: {},
+        userLpShares: 0n,
+        userXlmBalance: null,
+        pqLock: null,
+      }));
+    }
+  }, [walletPub]);
+
+  // Decoupled debounced mux sub-account lookup with cancellation guard
+  useEffect(() => {
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       void readContract<bigint>(contractId, "get_mux_lp_total", [scU64(muxIdBigInt)], walletPub)
-        .then((val) => setMuxLpTotal(val))
-        .catch(() => setMuxLpTotal(0n));
+        .then((val) => {
+          if (!cancelled) setMuxLpTotal(val);
+        })
+        .catch(() => {
+          if (!cancelled) setMuxLpTotal(0n);
+        });
     }, 220);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [contractId, muxIdBigInt, walletPub, data.lastSyncedAt]);
 
   const refresh = useCallback(
     async (overridePub?: string) => {
       const pub = overridePub ?? walletPub;
+      const reqId = ++reqIdRef.current;
       setRefreshing(true);
       try {
-        const [st, cfg, cons, ...coreQuotes] = await Promise.all([
+        const [st, cfgRes, consRes, ...coreQuotes] = await Promise.all([
           readContract<PoolState>(contractId, "get_state", [], pub),
-          readContract<PoolConfig>(contractId, "get_config", [], pub).catch(() => null),
-          readContract<boolean>(contractId, "check_conservation", [], pub).catch(() => null),
+          safeRead(readContract<PoolConfig>(contractId, "get_config", [], pub)),
+          safeRead(readContract<boolean>(contractId, "check_conservation", [], pub)),
           ...CORE_QUOTE_ASSETS.map((sym) =>
             readContract<OracleQuote>(contractId, "get_live_quote", [scSym(sym)], pub).catch(() => null)
           ),
         ]);
 
+        if (reqId !== reqIdRef.current) return;
+
+        const cfg = cfgRes.ok ? cfgRes.value : null;
         const quotes: Record<string, OracleQuote> = {};
         CORE_QUOTE_ASSETS.forEach((sym, i) => {
           const q = coreQuotes[i];
@@ -117,10 +155,12 @@ export function useWicklessData(
           ),
         ]);
 
+        if (reqId !== reqIdRef.current) return;
+
         const buckets = rawBuckets.filter((b): b is LeverageBucket => b !== null);
         const predictions = rawPreds.filter((p): p is PredictionMarket => p !== null);
 
-        // Fetch live quotes for any additional permissionlessly launched assets (SOL, AVAX, GBP, etc.)
+        // Fetch live quotes for any additional permissionlessly launched assets
         const extraAssets = new Set<string>();
         for (const b of buckets) {
           if (b.asset && !quotes[b.asset]) extraAssets.add(b.asset);
@@ -137,61 +177,69 @@ export function useWicklessData(
               )
             )
           );
+          if (reqId !== reqIdRef.current) return;
           extraList.forEach((sym, i) => {
             const q = extraResults[i];
             if (q) quotes[sym] = q;
           });
         }
 
-        let userLpShares = 0n;
-        let userXlmBalance: bigint | null = null;
-        let pqLock: PqVaultLock | null = null;
+        let userLpRes: { ok: true; value: bigint } | { ok: false } = { ok: true, value: 0n };
+        let userXlmBal: bigint | null = null;
+        let pqRes: { ok: true; value: PqVaultLock | null } | { ok: false } = { ok: true, value: null };
         const userBucketShares: Record<number, bigint> = {};
         let userPredictionPositions: Record<number, UserPredictionPosition> = {};
 
         if (pub) {
-          const [lpSh, xlmBal, pq, predPos, ...bShares] = await Promise.all([
-            readContract<bigint>(contractId, "get_lp_shares", [scAddr(pub)], pub).catch(() => 0n),
+          const [lpR, xlmBal, pqR, predPos, ...bShares] = await Promise.all([
+            safeRead(readContract<bigint>(contractId, "get_lp_shares", [scAddr(pub)], pub)),
             readAccountXlmBalance(pub),
-            readContract<PqVaultLock | null>(contractId, "get_pq_vault", [scAddr(pub)], pub).catch(() => null),
+            safeRead(readContract<PqVaultLock | null>(contractId, "get_pq_vault", [scAddr(pub)], pub)),
             readUserPredictionPositions(contractId, pub, predictions),
             ...buckets.map((b) =>
-              readContract<bigint>(contractId, "get_bucket_shares", [scU32(Number(b.id)), scAddr(pub)], pub).catch(
-                () => 0n
-              )
+              safeRead(readContract<bigint>(contractId, "get_bucket_shares", [scU32(Number(b.id)), scAddr(pub)], pub))
             ),
           ]);
-          userLpShares = lpSh;
-          userXlmBalance = xlmBal;
-          pqLock = pq;
+          if (reqId !== reqIdRef.current) return;
+          userLpRes = lpR;
+          userXlmBal = xlmBal;
+          pqRes = pqR;
           userPredictionPositions = predPos;
           buckets.forEach((b, idx) => {
-            userBucketShares[Number(b.id)] = bShares[idx] ?? 0n;
+            const r = bShares[idx];
+            if (r?.ok) {
+              userBucketShares[Number(b.id)] = r.value;
+            }
           });
         }
 
+        if (reqId !== reqIdRef.current) return;
+
         setData((prev) => ({
           poolState: st,
-          poolConfig: cfg,
-          conserved: cons,
+          poolConfig: cfgRes.ok ? cfgRes.value : prev.poolConfig,
+          conserved: consRes.ok ? consRes.value : prev.conserved,
           quotes: { ...prev.quotes, ...quotes },
-          buckets,
-          predictions,
-          userBucketShares,
-          userPredictionPositions,
-          userLpShares,
-          userXlmBalance,
-          pqLock,
+          buckets: buckets.length > 0 || bucketCount === 0 ? buckets : prev.buckets,
+          predictions: predictions.length > 0 || predCount === 0 ? predictions : prev.predictions,
+          userBucketShares: pub ? { ...prev.userBucketShares, ...userBucketShares } : {},
+          userPredictionPositions: pub ? userPredictionPositions : {},
+          userLpShares: pub ? (userLpRes.ok ? userLpRes.value : prev.userLpShares) : 0n,
+          userXlmBalance: pub ? (userXlmBal !== null ? userXlmBal : prev.userXlmBalance) : null,
+          pqLock: pub ? (pqRes.ok ? pqRes.value : prev.pqLock) : null,
           lastSyncedAt: Date.now(),
         }));
         setError(null);
         setStatus("ready");
       } catch (err) {
+        if (reqId !== reqIdRef.current) return;
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
         setStatus((prev) => (prev === "ready" ? "ready" : "error"));
       } finally {
-        setRefreshing(false);
+        if (reqId === reqIdRef.current) {
+          setRefreshing(false);
+        }
       }
     },
     [contractId, walletPub]

@@ -98,8 +98,14 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
     visible: false,
   });
 
+  const prevAssetRef = useRef<string>(asset);
+
   useEffect(() => {
     let cancelled = false;
+    if (prevAssetRef.current !== asset) {
+      prevAssetRef.current = asset;
+      setPoints([]);
+    }
     setLoading(true);
     setScrubPos((p) => ({ ...p, visible: false }));
     onScrubChange?.(null);
@@ -176,10 +182,14 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
   const handlePointer = (e: React.PointerEvent<SVGSVGElement>) => {
     if (points.length < 2) return;
     const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const svgX = ((e.clientX - rect.left) / rect.width) * W;
+    if (!Number.isFinite(svgX)) return;
     const clampedX = Math.max(PAD.left, Math.min(PAD.left + plotW, svgX));
-    const idx = Math.round(((clampedX - PAD.left) / plotW) * (points.length - 1));
+    const rawIdx = Math.round(((clampedX - PAD.left) / plotW) * (points.length - 1));
+    const idx = Math.max(0, Math.min(points.length - 1, rawIdx));
     const pt = points[idx];
+    if (!pt) return;
     const exact = pointOnPathAtX(pathRef.current, clampedX) ?? { x: clampedX, y: yOf(pt.priceUsd) };
     setScrubPos({ x: exact.x, y: exact.y, visible: true });
     onScrubChange?.({
@@ -278,44 +288,64 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
             );
           })}
 
-          {/* Horizontal Dashed Strike / Range Threshold Lines */}
-          {thresholdsUsd.map((th, idx) => {
-            const y = yOf(th);
-            return (
-              <g key={idx}>
-                <line
-                  x1={PAD.left}
-                  y1={y}
-                  x2={W - PAD.right}
-                  y2={y}
-                  stroke="var(--ink)"
-                  strokeWidth={1.2}
-                  strokeDasharray="4 4"
-                  opacity={0.55}
-                />
-                <rect
-                  x={W - PAD.right - 96}
-                  y={y - 10}
-                  width="96"
-                  height="18"
-                  rx="4"
-                  fill="var(--surface)"
-                  stroke="var(--border-default)"
-                />
-                <text
-                  x={W - PAD.right - 48}
-                  y={y + 2.5}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fontWeight="600"
-                  fill="var(--ink)"
-                  className="mono"
-                >
-                  {thresholdsUsd.length === 1 ? `Strike ${formatSmartUsdNumber(th, true)}` : formatSmartUsdNumber(th, true)}
-                </text>
-              </g>
-            );
-          })}
+          {/* Horizontal Dashed Strike / Range Threshold Lines (dynamic badge width + anti-collision) */}
+          {(() => {
+            const placed = thresholdsUsd
+              .map((th, idx) => ({
+                idx,
+                th,
+                lineY: yOf(th),
+                label:
+                  thresholdsUsd.length === 1
+                    ? `Strike ${formatSmartUsdNumber(th, true)}`
+                    : formatSmartUsdNumber(th, true),
+              }))
+              .sort((a, b) => a.lineY - b.lineY);
+            const badgeYs: number[] = [];
+            for (let i = 0; i < placed.length; i++) {
+              const rawY = Math.max(PAD.top + 8, Math.min(PAD.top + plotH - 10, placed[i].lineY));
+              const prevY = i > 0 ? badgeYs[i - 1] : -999;
+              badgeYs.push(Math.max(rawY, prevY + 20));
+            }
+            return placed.map((item, i) => {
+              const badgeW = Math.max(76, Math.min(156, Math.round(item.label.length * 6.5 + 16)));
+              const badgeY = Math.min(PAD.top + plotH - 10, badgeYs[i]);
+              return (
+                <g key={item.idx}>
+                  <line
+                    x1={PAD.left}
+                    y1={item.lineY}
+                    x2={W - PAD.right}
+                    y2={item.lineY}
+                    stroke="var(--ink)"
+                    strokeWidth={1.2}
+                    strokeDasharray="4 4"
+                    opacity={0.55}
+                  />
+                  <rect
+                    x={W - PAD.right - badgeW}
+                    y={badgeY - 10}
+                    width={badgeW}
+                    height="18"
+                    rx="4"
+                    fill="var(--surface)"
+                    stroke="var(--border-default)"
+                  />
+                  <text
+                    x={W - PAD.right - badgeW / 2}
+                    y={badgeY + 2.5}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="600"
+                    fill="var(--ink)"
+                    className="mono"
+                  >
+                    {item.label}
+                  </text>
+                </g>
+              );
+            });
+          })()}
 
           {xTickIdxs.map((idx) => (
             <text

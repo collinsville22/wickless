@@ -19,6 +19,7 @@ import { RollingNumber } from "../ui/RollingNumber";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
 import { SlidingTabs } from "../ui/SlidingTabs";
 import { SmoothCollapse } from "../ui/SmoothCollapse";
+import { getAssetMeta } from "../../lib/assets";
 import {
   buildRangeLabels,
   formatCountdown,
@@ -49,6 +50,8 @@ interface PredictMarketDetailProps {
   poolConfig: PoolConfig | null;
   userXlmBalance: bigint | null;
   nowSec: number;
+  lastSyncedAt: number | null;
+  overlayOpen?: boolean;
   busy: string | null;
   initialOutcome?: number;
   onBack: () => void;
@@ -96,6 +99,8 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   poolConfig,
   userXlmBalance,
   nowSec,
+  lastSyncedAt,
+  overlayOpen = false,
   busy,
   initialOutcome = 0,
   onBack,
@@ -107,7 +112,9 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   onClaimPayout,
   onRefundMarket,
 }) => {
-  const [selectedOutcome, setSelectedOutcome] = useState<number>(initialOutcome);
+  const [selectedOutcome, setSelectedOutcome] = useState<number>(() =>
+    initialOutcome >= 0 && initialOutcome < Number(market.outcome_count) ? initialOutcome : 0
+  );
   const [betInput, setBetInput] = useState<string>("25");
   const [betTouched, setBetTouched] = useState<boolean>(false);
   const [detailTab, setDetailTab] = useState<"rules" | "tape" | "position">("rules");
@@ -128,18 +135,19 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
     setSelectedOutcome((prev) => (prev < Number(market.outcome_count) ? prev : 0));
   }, [market.id, market.outcome_count]);
 
-  // Escape key returns to directory unless user is typing in an input
+  // Escape key returns to directory unless an overlay/select handled it or user is typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || overlayOpen) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (e.key === "Escape") onBack();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onBack]);
+  }, [onBack, overlayOpen]);
 
-  // Lazy-fetch real on-chain tape when Tape tab is opened
+  // Lazy-fetch real on-chain tape when Tape tab is opened or live state syncs
   const loadTape = (force = false) => {
     setTapeLoading(true);
     void fetchOnChainProtocolTape(contractId, nativeTokenId, force)
@@ -149,8 +157,9 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   };
 
   useEffect(() => {
-    if (detailTab === "tape") loadTape(false);
-  }, [detailTab, contractId, nativeTokenId]);
+    if (detailTab === "tape") loadTape(Boolean(lastSyncedAt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailTab, contractId, nativeTokenId, lastSyncedAt]);
 
   const filteredTape = useMemo(() => {
     if (tapeScope === "all") return tape;
@@ -165,7 +174,14 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   const expired = remaining <= 0;
   const propTs = Number(market.proposal_ts);
   const challengeRemaining = market.proposal_active ? propTs + challengeWindowSec - nowSec : 0;
-  const canRefund = !market.resolved && !market.proposal_active && nowSec >= expiry + REFUND_GRACE_SEC;
+  const refundWindowOpen =
+    !market.resolved &&
+    (Boolean(market.cancelled) ||
+      (!market.proposal_active && nowSec >= expiry + REFUND_GRACE_SEC) ||
+      (market.disputed && nowSec >= propTs + REFUND_GRACE_SEC));
+  const canRefund =
+    refundWindowOpen &&
+    Boolean(userPosition && userPosition.totalStake > 0n && !userPosition.claimed);
 
   // Distance to strike for Binary Price markets
   const strikeDistance = useMemo(() => {
@@ -196,7 +212,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   }, [market.outcome_stakes, market.total_staked_xlm, labels]);
 
   const parsedBet = parsePositiveDecimal(betInput);
-  const betStroops = parsedBet.ok ? BigInt(Math.round(parsedBet.value * 10_000_000)) : 0n;
+  const betStroops = parsedBet.ok ? parsedBet.stroops : 0n;
   const availableSpendStroops =
     userXlmBalance !== null && userXlmBalance > GAS_BUFFER_STROOPS
       ? userXlmBalance - GAS_BUFFER_STROOPS
@@ -241,7 +257,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   const handleSubmitBet = (e: React.FormEvent) => {
     e.preventDefault();
     setBetTouched(true);
-    if (!parsedBet.ok) return;
+    if (Boolean(poolConfig?.paused) || !parsedBet.ok) return;
     if (userXlmBalance !== null && betStroops > availableSpendStroops) return;
     onBet(marketId, selectedOutcome, parsedBet.value);
   };
@@ -288,6 +304,12 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       <span className="tag tag-long">
                         Settled: {labels[Number(market.winning_outcome)] ?? `#${Number(market.winning_outcome) + 1}`}
                       </span>
+                    ) : market.cancelled ? (
+                      <span className="tag tag-short">Refund Mode</span>
+                    ) : market.disputed ? (
+                      <span className="tag tag-warn">Disputed</span>
+                    ) : market.proposal_active ? (
+                      <span className="tag tag-warn">Challenge Window</span>
                     ) : expired ? (
                       <span className="tag tag-warn">Ready to Settle</span>
                     ) : (
@@ -375,7 +397,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
               <div className="ledger-cell-label" style={{ marginBottom: "8px" }}>
                 {kind === 1 ? "Settlement Price Buckets (Click to Select)" : "Market Outcomes"}
               </div>
-              {kind === 1 ? (
+              {kind === 1 || Number(market.outcome_count) > 2 ? (
                 <RangeHistogram
                   thresholdsE7={market.thresholds_e7}
                   outcomeCount={Number(market.outcome_count)}
@@ -480,13 +502,18 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       {kind !== 2 && (
                         <>
                           <a
-                            href={`${EXPLORER_CONTRACT_BASE}${poolConfig.oracles.reflector_cex}`}
+                            href={`${EXPLORER_CONTRACT_BASE}${
+                              getAssetMeta(market.asset).source === "fx"
+                                ? poolConfig.oracles.reflector_fx
+                                : poolConfig.oracles.reflector_cex
+                            }`}
                             target="_blank"
                             rel="noreferrer"
                             className="link-inline mono"
                             style={{ fontSize: "12px" }}
                           >
-                            Reflector <ExternalLink size={11} aria-hidden="true" />
+                            {getAssetMeta(market.asset).source === "fx" ? "Reflector FX" : "Reflector"}{" "}
+                            <ExternalLink size={11} aria-hidden="true" />
                           </a>
                           {(market.asset === "BTC" || market.asset === "ETH") && (
                             <a
@@ -600,7 +627,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                           <th>Outcome</th>
                           <th className="num">Your Stake</th>
                           <th className="num">Pool Share</th>
-                          <th className="num">Est. Payout if Winner</th>
+                          <th className="num">{market.resolved ? "Result" : "Est. Payout if Winner"}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -611,12 +638,31 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                           const sharePct = outPool > 0n ? Number((myStake * 1000n) / outPool) / 10 : 100;
                           const estPay =
                             outPool > 0n ? (myStake * market.total_staked_xlm) / outPool : myStake;
+                          const isWinnerRow = market.resolved && Number(market.winning_outcome) === idx;
+                          const zeroWinnerPool =
+                            market.resolved && (market.outcome_stakes[Number(market.winning_outcome)] ?? 0n) === 0n;
                           return (
                             <tr key={idx}>
                               <td style={{ fontFamily: "var(--font-sans)", fontWeight: 540 }}>{lbl}</td>
                               <td className="num">{formatXlm(myStake, 2)} XLM</td>
                               <td className="num">{sharePct.toFixed(1)}%</td>
-                              <td className="num text-long">{formatXlm(estPay, 2)} XLM</td>
+                              <td
+                                className={`num ${
+                                  market.resolved
+                                    ? isWinnerRow || zeroWinnerPool
+                                      ? "text-long"
+                                      : "text-short"
+                                    : "text-long"
+                                }`}
+                              >
+                                {market.resolved
+                                  ? isWinnerRow
+                                    ? `Won ${formatXlm(estPay, 2)} XLM`
+                                    : zeroWinnerPool
+                                    ? `Refund ${formatXlm(myStake, 2)} XLM`
+                                    : "Lost (0.00 XLM)"
+                                  : `${formatXlm(estPay, 2)} XLM`}
+                              </td>
                             </tr>
                           );
                         })}
@@ -661,27 +707,40 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                     pending={busy === "Claim Payout"}
                     pendingLabel="Claiming…"
                     label={
-                      userPosition?.claimed
+                      !userPosition
+                        ? "Connect Wallet to Check"
+                        : userPosition.claimed
                         ? "Payout Claimed"
                         : claimableXlm > 0n
-                        ? `Claim ${formatXlm(claimableXlm, 2)} XLM`
-                        : "Claim Winning Payout"
+                        ? (market.outcome_stakes[Number(market.winning_outcome)] ?? 0n) === 0n
+                          ? `Claim Refund (${formatXlm(claimableXlm, 2)} XLM)`
+                          : `Claim ${formatXlm(claimableXlm, 2)} XLM`
+                        : userPosition.totalStake > 0n
+                        ? "No Winning Stake"
+                        : "No Position"
                     }
                     icon={<CheckCircle2 size={15} aria-hidden="true" />}
                     disabled={
                       Boolean(busy) ||
-                      userPosition?.claimed ||
-                      (Boolean(userPosition) && claimableXlm <= 0n)
+                      !userPosition ||
+                      userPosition.claimed ||
+                      claimableXlm <= 0n
                     }
                     onClick={() => onClaimPayout(marketId)}
                   />
                 </>
               ) : expired ? (
                 <>
-                  <p className="prose-note" style={{ fontSize: "13px" }}>
-                    Betting closed. Trigger permissionless on-chain settlement below.
-                  </p>
-                  {kind !== 2 ? (
+                  {!market.disputed && !market.cancelled && (
+                    <p className="prose-note" style={{ fontSize: "13px" }}>
+                      Betting closed. Trigger permissionless on-chain settlement below.
+                    </p>
+                  )}
+                  {market.cancelled ? (
+                    <p className="prose-note text-warn" style={{ fontSize: "13px" }}>
+                      Market entered 24h emergency refund mode. Eligible bettors can withdraw 100% of their net stake below.
+                    </p>
+                  ) : kind !== 2 ? (
                     <MorphButton
                       variant="primary"
                       size="lg"
@@ -689,7 +748,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       pendingLabel="Settling via Oracles…"
                       label="Resolve via Live Oracles"
                       icon={<Gavel size={15} aria-hidden="true" />}
-                      disabled={Boolean(busy)}
+                      disabled={Boolean(busy) || refundWindowOpen}
                       onClick={() => onResolvePrice(marketId)}
                     />
                   ) : !market.proposal_active ? (
@@ -722,7 +781,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         pendingLabel="Posting Bond…"
                         label={`Propose (${bondAmountXlm} XLM Bond)`}
                         icon={<Gavel size={15} aria-hidden="true" />}
-                        disabled={Boolean(busy)}
+                        disabled={Boolean(busy) || refundWindowOpen}
                         onClick={() => onProposeOutcome(marketId, selectedOutcome)}
                       />
                     </>
@@ -739,7 +798,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         </div>
                       )}
                       <p className="prose-note text-warn" style={{ fontSize: "12.5px", marginTop: "8px" }}>
-                        Disputed on-chain. Awaits 2-of-3 Post-Quantum ML-DSA-65 referee quorum.
+                        Disputed on-chain. Awaits 2-of-3 Post-Quantum ML-DSA-65 referee quorum (or 24h emergency refund).
                       </p>
                     </div>
                   ) : challengeRemaining > 0 ? (
@@ -770,16 +829,26 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       />
                     </>
                   ) : (
-                    <MorphButton
-                      variant="primary"
-                      size="lg"
-                      pending={busy === "Finalize Outcome"}
-                      pendingLabel="Finalizing…"
-                      label="Finalize Unchallenged Outcome"
-                      icon={<CheckCircle2 size={15} aria-hidden="true" />}
-                      disabled={Boolean(busy)}
-                      onClick={() => onFinalizeOutcome(marketId)}
-                    />
+                    <>
+                      <div className="kv-list">
+                        <div className="kv-row">
+                          <span className="kv-label">Unchallenged Winner</span>
+                          <span className="kv-val text-long">
+                            {labels[Number(market.proposed_outcome)] ?? `#${Number(market.proposed_outcome) + 1}`}
+                          </span>
+                        </div>
+                      </div>
+                      <MorphButton
+                        variant="primary"
+                        size="lg"
+                        pending={busy === "Finalize Outcome"}
+                        pendingLabel="Finalizing…"
+                        label="Finalize Unchallenged Outcome"
+                        icon={<CheckCircle2 size={15} aria-hidden="true" />}
+                        disabled={Boolean(busy)}
+                        onClick={() => onFinalizeOutcome(marketId)}
+                      />
+                    </>
                   )}
 
                   {canRefund && (
@@ -915,6 +984,12 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                     </SmoothCollapse>
                   </div>
 
+                  {Boolean(poolConfig?.paused) && (
+                    <div className="field-error" role="alert">
+                      Protocol betting is temporarily paused.
+                    </div>
+                  )}
+
                   <MorphButton
                     type="submit"
                     variant="primary"
@@ -924,6 +999,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                     label={`Stake ${parsedBet.ok ? parsedBet.value : 0} XLM on ${labels[selectedOutcome] ?? "Outcome"}`}
                     disabled={
                       Boolean(busy) ||
+                      Boolean(poolConfig?.paused) ||
                       !parsedBet.ok ||
                       (userXlmBalance !== null && betStroops > availableSpendStroops)
                     }

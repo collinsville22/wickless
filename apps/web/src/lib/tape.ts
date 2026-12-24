@@ -29,14 +29,43 @@ interface HydratedTxOp {
   outcome?: number;
 }
 
+interface RawSacEvent {
+  ledger: number;
+  ledgerClosedAt?: string;
+  txHash: string;
+  topicJson?: Array<Record<string, unknown>>;
+  valueJson?: unknown;
+}
+
 const opCache = new Map<string, HydratedTxOp | null>();
 let cachedTape: { contractId: string; fetchedAt: number; items: OnChainTapeItem[] } | null = null;
+
+function parseI128Json(raw: unknown): bigint {
+  if (typeof raw === "string" || typeof raw === "number") {
+    try {
+      return BigInt(raw);
+    } catch {
+      return 0n;
+    }
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as { hi?: string | number; lo?: string | number };
+    if (obj.hi !== undefined && obj.lo !== undefined) {
+      try {
+        return (BigInt(obj.hi) << 64n) + BigInt.asUintN(64, BigInt(obj.lo));
+      } catch {
+        return 0n;
+      }
+    }
+  }
+  return 0n;
+}
 
 function parseSacValueJson(val: unknown): { amount: bigint; muxId?: bigint } {
   if (!val || typeof val !== "object") return { amount: 0n };
   const obj = val as Record<string, unknown>;
-  if (typeof obj.i128 === "string" || typeof obj.i128 === "number") {
-    return { amount: BigInt(obj.i128) };
+  if (obj.i128 !== undefined) {
+    return { amount: parseI128Json(obj.i128) };
   }
   if (Array.isArray(obj.map)) {
     let amount = 0n;
@@ -44,7 +73,7 @@ function parseSacValueJson(val: unknown): { amount: bigint; muxId?: bigint } {
     for (const entry of obj.map as Array<{ key?: Record<string, unknown>; val?: Record<string, unknown> }>) {
       const k = entry?.key?.symbol;
       if (k === "amount" && entry?.val?.i128 !== undefined) {
-        amount = BigInt(entry.val.i128 as string | number);
+        amount = parseI128Json(entry.val.i128);
       } else if (k === "to_muxed_id" && entry?.val?.u64 !== undefined) {
         muxId = BigInt(entry.val.u64 as string | number);
       }
@@ -58,10 +87,8 @@ async function hydrateTxOperation(txHash: string, contractId: string): Promise<H
   if (opCache.has(txHash)) return opCache.get(txHash) ?? null;
   try {
     const res = await fetch(`${TESTNET_HORIZON_URL}/transactions/${encodeURIComponent(txHash)}/operations?limit=10`);
-    if (!res.ok) {
-      opCache.set(txHash, null);
-      return null;
-    }
+    // Do NOT cache null on transient HTTP errors (e.g. 429 rate-limit) so Refresh can retry cleanly
+    if (!res.ok) return null;
     const json = (await res.json()) as {
       _embedded?: {
         records?: Array<{
@@ -85,9 +112,10 @@ async function hydrateTxOperation(txHash: string, contractId: string): Promise<H
       });
       if (String(decoded[0]) !== contractId) continue;
       const method = String(decoded[1] ?? "invoke");
-      const actor = typeof decoded[2] === "string" && decoded[2].startsWith("G")
-        ? decoded[2]
-        : rec.source_account || "";
+      const actor =
+        typeof decoded[2] === "string" && decoded[2].startsWith("G")
+          ? decoded[2]
+          : rec.source_account || "";
 
       const parsed: HydratedTxOp = { method, actor };
       if (method === "buy_token" || method === "sell_token") {
@@ -105,6 +133,9 @@ async function hydrateTxOperation(txHash: string, contractId: string): Promise<H
         if (decoded[3] !== null && decoded[3] !== undefined) parsed.marketId = Number(decoded[3]);
       } else if (method === "resolve_price_prediction" || method === "finalize_event_outcome") {
         if (decoded[2] !== null && decoded[2] !== undefined) parsed.marketId = Number(decoded[2]);
+      } else if (method === "resolve_dispute_pq") {
+        if (decoded[2] !== null && decoded[2] !== undefined) parsed.marketId = Number(decoded[2]);
+        if (decoded[3] !== null && decoded[3] !== undefined) parsed.outcome = Number(decoded[3]);
       }
 
       opCache.set(txHash, parsed);
@@ -113,15 +144,14 @@ async function hydrateTxOperation(txHash: string, contractId: string): Promise<H
     opCache.set(txHash, null);
     return null;
   } catch {
-    opCache.set(txHash, null);
     return null;
   }
 }
 
 /**
  * Reads REAL live Stellar Testnet transfers involving WICKLESS via Soroban RPC `getEvents`
- * on the Native XLM SAC (exact 4-segment topic filter), then hydrates exact contract method
- * and market/bucket IDs from Horizon operations. Zero backend, zero contract redeploy.
+ * on the Native XLM SAC (exact 4-segment topic filter), staying inside RPC's 10,000-ledger
+ * scan cap and paginating forward with `cursor` so newest trades are never dropped.
  */
 export async function fetchOnChainProtocolTape(
   contractId: string,
@@ -136,7 +166,7 @@ export async function fetchOnChainProtocolTape(
   const transferTopic = scSym("transfer").toXDR("base64");
   const contractTopic = scAddr(contractId).toXDR("base64");
 
-  const queryEvents = async (startLedger: number) => {
+  const queryEvents = async (opts: { startLedger?: number; cursor?: string }) => {
     const res = await fetch(TESTNET_RPC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -145,9 +175,9 @@ export async function fetchOnChainProtocolTape(
         id: 1,
         method: "getEvents",
         params: {
-          startLedger,
+          ...(opts.cursor ? {} : { startLedger: opts.startLedger }),
           xdrFormat: "json",
-          pagination: { limit: 60 },
+          pagination: opts.cursor ? { cursor: opts.cursor, limit: 100 } : { limit: 100 },
           filters: [
             {
               type: "contract",
@@ -161,38 +191,40 @@ export async function fetchOnChainProtocolTape(
         },
       }),
     });
+    if (!res.ok) {
+      throw new Error(`Soroban RPC getEvents HTTP ${res.status}`);
+    }
     return (await res.json()) as {
       result?: {
-        events?: Array<{
-          ledger: number;
-          ledgerClosedAt?: string;
-          txHash: string;
-          topicJson?: Array<Record<string, unknown>>;
-          valueJson?: unknown;
-        }>;
+        events?: RawSacEvent[];
+        cursor?: string;
       };
       error?: { message?: string };
     };
   };
 
-  let startLedger = Math.max(1, latest.sequence - 16_000);
-  let resp = await queryEvents(startLedger);
+  // Stay strictly within Soroban RPC's 10,000-ledger per-call scan limit so recent ledgers are never skipped
+  let startLedger = Math.max(1, latest.sequence - 9_500);
+  let resp = await queryEvents({ startLedger });
 
   if (resp.error?.message) {
-    // Handle RPC retention window error gracefully
     const m = resp.error.message.match(/between\s+(\d+)\s+and/i);
-    if (m) {
-      startLedger = Number(m[1]) + 2;
-      resp = await queryEvents(startLedger);
-    } else {
-      startLedger = Math.max(1, latest.sequence - 3500);
-      resp = await queryEvents(startLedger);
-    }
+    startLedger = m ? Number(m[1]) + 2 : Math.max(1, latest.sequence - 3_500);
+    resp = await queryEvents({ startLedger });
   }
 
-  const rawEvents = resp.result?.events ?? [];
+  const allEvents: RawSacEvent[] = [...(resp.result?.events ?? [])];
+  let cursor = resp.result?.cursor;
+  for (let page = 0; page < 4 && cursor && (resp.result?.events?.length ?? 0) >= 100; page++) {
+    resp = await queryEvents({ cursor });
+    const batch = resp.result?.events ?? [];
+    if (batch.length === 0) break;
+    allEvents.push(...batch);
+    cursor = resp.result?.cursor;
+  }
+
   // Keep newest first, deduplicating multiple transfers in the same tx by txHash
-  const reversed = [...rawEvents].reverse();
+  const reversed = [...allEvents].reverse();
   const uniqueByTx = new Map<
     string,
     {
@@ -225,28 +257,34 @@ export async function fetchOnChainProtocolTape(
       amount,
       muxId,
     });
-    if (uniqueByTx.size >= 18) break;
+    if (uniqueByTx.size >= 24) break;
   }
 
   const baseItems = Array.from(uniqueByTx.values());
-  const hydrated = await Promise.all(
-    baseItems.map(async (item): Promise<OnChainTapeItem> => {
-      const op = await hydrateTxOperation(item.txHash, contractId);
-      return {
-        txHash: item.txHash,
-        ledger: item.ledger,
-        tsSec: item.tsSec,
-        method: op?.method ?? (item.direction === "in" ? "transfer_in" : "transfer_out"),
-        actor: op?.actor || item.actor,
-        amountStroops: item.amount,
-        direction: item.direction,
-        bucketId: op?.bucketId,
-        marketId: op?.marketId,
-        outcome: op?.outcome,
-        muxId: item.muxId,
-      };
-    })
-  );
+  // Hydrate in small batches of 6 to avoid Horizon 429 throttling
+  const hydrated: OnChainTapeItem[] = [];
+  for (let i = 0; i < baseItems.length; i += 6) {
+    const slice = baseItems.slice(i, i + 6);
+    const chunk = await Promise.all(
+      slice.map(async (item): Promise<OnChainTapeItem> => {
+        const op = await hydrateTxOperation(item.txHash, contractId);
+        return {
+          txHash: item.txHash,
+          ledger: item.ledger,
+          tsSec: item.tsSec,
+          method: op?.method ?? (item.direction === "in" ? "transfer_in" : "transfer_out"),
+          actor: op?.actor || item.actor,
+          amountStroops: item.amount,
+          direction: item.direction,
+          bucketId: op?.bucketId,
+          marketId: op?.marketId,
+          outcome: op?.outcome,
+          muxId: item.muxId,
+        };
+      })
+    );
+    hydrated.push(...chunk);
+  }
 
   cachedTape = { contractId, fetchedAt: Date.now(), items: hydrated };
   return hydrated;
