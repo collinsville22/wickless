@@ -1,10 +1,19 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, History, Lock, LogOut, RefreshCw, Shield, Unlock, Wallet } from "lucide-react";
 import { WorkspaceTab } from "../../hooks/useUrlTab";
 import { LoadStatus } from "../../hooks/useWicklessData";
 import { formatRelativeAge, formatSmartUsdE7, formatXlm, middleTruncate } from "../../lib/format";
-import { OracleQuote, WalletSession } from "../../lib/stellar";
+import { computeRedeemAssets } from "../../lib/math";
+import {
+  LeverageBucket,
+  OracleQuote,
+  PoolState,
+  PredictionMarket,
+  UserPredictionPosition,
+  WalletSession,
+} from "../../lib/stellar";
 import { AssetBadge } from "../common/AssetBadge";
+import { SlidingTabs } from "../ui/SlidingTabs";
 
 interface HeaderProps {
   activeTab: WorkspaceTab;
@@ -15,23 +24,23 @@ interface HeaderProps {
   pqLocked: boolean;
   wallet: WalletSession | null;
   walletXlm: bigint | null;
+  poolState: PoolState | null;
+  buckets: LeverageBucket[];
+  userBucketShares: Record<number, bigint>;
+  userLpShares: bigint;
+  predictions: PredictionMarket[];
+  userPredictionPositions: Record<number, UserPredictionPosition>;
   activityCount: number;
   refreshing: boolean;
   busy: string | null;
   onRefresh: () => void;
   onOpenActivity: () => void;
+  onJumpToBucket: (bucketId: number) => void;
   onConnectFreighter: () => void;
   onConnectDemo: () => void;
   onResetDemo: () => void;
   onDisconnect: () => void;
 }
-
-const TABS: Array<{ id: WorkspaceTab; label: string }> = [
-  { id: "trade", label: "Trade" },
-  { id: "predict", label: "Predict" },
-  { id: "earn", label: "Earn" },
-  { id: "vault", label: "PQ Vault" },
-];
 
 const HEALTH_FEEDS = ["BTC", "ETH", "SOL", "XLM", "XAU", "EUR"];
 
@@ -44,11 +53,18 @@ export const Header: React.FC<HeaderProps> = ({
   pqLocked,
   wallet,
   walletXlm,
+  poolState,
+  buckets,
+  userBucketShares,
+  userLpShares,
+  predictions,
+  userPredictionPositions,
   activityCount,
   refreshing,
   busy,
   onRefresh,
   onOpenActivity,
+  onJumpToBucket,
   onConnectFreighter,
   onConnectDemo,
   onResetDemo,
@@ -59,7 +75,6 @@ export const Header: React.FC<HeaderProps> = ({
   const [copied, setCopied] = useState(false);
   const walletPopRef = useRef<HTMLDivElement | null>(null);
   const oraclePopRef = useRef<HTMLDivElement | null>(null);
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (!walletMenuOpen && !oracleOpen) return;
@@ -86,18 +101,6 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [walletMenuOpen, oracleOpen]);
 
-  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
-    let nextIdx: number | null = null;
-    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
-    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TABS.length) % TABS.length;
-    else if (e.key === "Home") nextIdx = 0;
-    else if (e.key === "End") nextIdx = TABS.length - 1;
-    if (nextIdx !== null) {
-      e.preventDefault();
-      tabRefs.current[nextIdx]?.focus();
-    }
-  };
-
   const handleCopy = async () => {
     if (!wallet) return;
     try {
@@ -108,6 +111,49 @@ export const Header: React.FC<HeaderProps> = ({
       // ignore clipboard restrictions
     }
   };
+
+  const navItems = useMemo(
+    () => [
+      { id: "trade" as const, label: "Trade" },
+      { id: "predict" as const, label: "Predict" },
+      { id: "earn" as const, label: "Earn" },
+      {
+        id: "vault" as const,
+        label: "PQ Vault",
+        icon: pqLocked ? (
+          <Lock size={12} className="nav-lock-armed" aria-hidden="true" />
+        ) : (
+          <Unlock size={12} aria-hidden="true" />
+        ),
+      },
+    ],
+    [pqLocked]
+  );
+
+  // Portfolio positions rendered cleanly inside Wallet Popover (zero page-level layout shift!)
+  const heldBuckets = useMemo(() => {
+    return buckets
+      .map((b) => {
+        const shares = userBucketShares[Number(b.id)] ?? 0n;
+        const valXlm = shares > 0n ? computeRedeemAssets(shares, b.total_shares, b.bucket_xlm) : 0n;
+        return { bucket: b, shares, valXlm };
+      })
+      .filter((x) => x.shares > 0n);
+  }, [buckets, userBucketShares]);
+
+  const lpValXlm = useMemo(() => {
+    if (!poolState || userLpShares <= 0n) return 0n;
+    return computeRedeemAssets(userLpShares, poolState.lp_total_shares, poolState.lp_xlm);
+  }, [poolState, userLpShares]);
+
+  const activeBetsCount = useMemo(() => {
+    let count = 0;
+    for (const m of predictions) {
+      const pos = userPredictionPositions[Number(m.id)];
+      if (pos && pos.totalStake > 0n && !pos.claimed) count += 1;
+    }
+    return count;
+  }, [predictions, userPredictionPositions]);
 
   const btcQuote = quotes.BTC;
 
@@ -122,47 +168,25 @@ export const Header: React.FC<HeaderProps> = ({
             onSelectTab("trade");
           }}
         >
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <line x1="3.5" y1="5.5" x2="20.5" y2="5.5" stroke="#17222d" strokeWidth="1.6" strokeLinecap="round" />
-            <rect x="8.5" y="7.8" width="7" height="8.4" rx="2" fill="#0d7a64" />
-            <line x1="3.5" y1="18.5" x2="20.5" y2="18.5" stroke="#17222d" strokeWidth="1.6" strokeLinecap="round" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <line x1="3.5" y1="5.5" x2="20.5" y2="5.5" stroke="#111113" strokeWidth="1.6" strokeLinecap="round" />
+            <rect x="8.5" y="7.8" width="7" height="8.4" rx="2" fill="#13734c" />
+            <line x1="3.5" y1="18.5" x2="20.5" y2="18.5" stroke="#111113" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
           <span>WICKLESS</span>
-          <span className="brand-sub">Testnet</span>
         </a>
 
-        <nav className="nav-tabs" role="tablist" aria-label="WICKLESS workspaces">
-          {TABS.map((t, idx) => {
-            const selected = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                id={`tab-${t.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                tabIndex={selected ? 0 : -1}
-                className="nav-tab interactive"
-                onClick={() => onSelectTab(t.id)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              >
-                {t.id === "vault" &&
-                  (pqLocked ? (
-                    <Lock size={13} className="nav-lock-armed" aria-hidden="true" />
-                  ) : (
-                    <Unlock size={13} aria-hidden="true" />
-                  ))}
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <SlidingTabs
+          items={navItems}
+          value={activeTab}
+          onChange={onSelectTab}
+          ariaLabel="WICKLESS workspaces"
+          variant="pill"
+          idPrefix="tab"
+        />
 
         <div className="header-right">
-          {/* Interactive Multi-Oracle Health Popover */}
+          {/* Workspace-Agnostic Network & Oracle Pulse Pill */}
           <div className="wallet-wrap" ref={oraclePopRef}>
             <button
               type="button"
@@ -182,31 +206,37 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-hidden="true"
               />
               {status === "loading" ? (
-                <span>Syncing oracles…</span>
+                <span>Syncing…</span>
               ) : btcQuote ? (
-                <span>
-                  BTC {formatSmartUsdE7(btcQuote.median_price_e7, true)} · {btcQuote.sources_used} Feeds
-                </span>
+                <span>Testnet · {btcQuote.sources_used} Feeds</span>
               ) : (
-                <span>Oracle offline</span>
+                <span>Offline</span>
               )}
             </button>
 
             {oracleOpen && (
-              <div className="oracle-popover tray-enter" role="dialog" aria-label="Live Stellar oracle health">
+              <div className="oracle-popover" role="dialog" aria-label="Live Stellar oracle health">
                 <div className="row-between" style={{ fontSize: "12px" }}>
-                  <strong>Live Multi-Oracle Feeds</strong>
-                  <span className="tag tag-long">Reflector + RedStone</span>
+                  <strong style={{ fontWeight: 560 }}>Live Oracles</strong>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost interactive"
+                    disabled={refreshing}
+                    onClick={onRefresh}
+                  >
+                    <RefreshCw size={12} className={refreshing ? "spin" : ""} aria-hidden="true" />
+                    <span>{refreshing ? "Syncing…" : "Sync"}</span>
+                  </button>
                 </div>
                 <div>
                   {HEALTH_FEEDS.map((sym) => {
                     const q = quotes[sym];
                     return (
                       <div key={sym} className="oracle-feed-row">
-                        <div className="row-inline" style={{ gap: "7px" }}>
+                        <div className="row-inline" style={{ gap: "8px" }}>
                           <AssetBadge symbol={sym} size={20} />
                           <div>
-                            <div style={{ fontWeight: 700 }}>{sym}</div>
+                            <div style={{ fontWeight: 560 }}>{sym}</div>
                             <div style={{ color: "var(--ink-muted)", fontSize: "11px" }}>
                               {q
                                 ? `${q.sources_used} ${q.sources_used === 1 ? "feed" : "feeds"} · ${q.spread_bps.toString()} bps`
@@ -214,8 +244,8 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                           </div>
                         </div>
-                        <div style={{ textAlign: "right" }} className="tnum">
-                          <div style={{ fontWeight: 700 }}>
+                        <div style={{ textAlign: "right" }} className="mono">
+                          <div style={{ fontWeight: 540 }}>
                             {q ? formatSmartUsdE7(q.median_price_e7) : "—"}
                           </div>
                           <div style={{ color: "var(--ink-muted)", fontSize: "11px" }}>
@@ -230,19 +260,7 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Sync Live Testnet State */}
-          <button
-            type="button"
-            className="btn btn-icon interactive"
-            aria-label="Sync live Stellar Testnet state"
-            title="Sync live Stellar Testnet state"
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            <RefreshCw size={13} className={refreshing ? "spin" : ""} aria-hidden="true" />
-          </button>
-
-          {/* Transaction Activity Log Button */}
+          {/* Transaction Activity Log Trigger */}
           <button
             type="button"
             className="btn btn-sm interactive"
@@ -251,14 +269,15 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenActivity}
           >
             <History size={13} aria-hidden="true" />
-            {activityCount > 0 && <span className="activity-count tnum">{activityCount}</span>}
+            {activityCount > 0 && <span className="activity-count">{activityCount}</span>}
           </button>
 
-          {/* Wallet Controls Popover */}
+          {/* Wallet Pill + Unified Positions Popover */}
           <div className="wallet-wrap" ref={walletPopRef}>
             <button
               type="button"
               className={`btn btn-sm interactive ${wallet ? "" : "btn-primary"}`}
+              data-leading="true"
               aria-expanded={walletMenuOpen}
               aria-haspopup="dialog"
               onClick={() => {
@@ -266,23 +285,25 @@ export const Header: React.FC<HeaderProps> = ({
                 setOracleOpen(false);
               }}
             >
-              <Wallet size={14} aria-hidden="true" />
+              <Wallet size={13} aria-hidden="true" />
               {wallet ? (
-                <span className="mono">{middleTruncate(wallet.publicKey, 4, 4)}</span>
+                <span className="mono">
+                  {walletXlm !== null ? `${formatXlm(walletXlm, 0)} XLM` : middleTruncate(wallet.publicKey, 4, 4)}
+                </span>
               ) : (
-                <span>Connect Wallet</span>
+                <span>Connect</span>
               )}
             </button>
 
             {walletMenuOpen && (
-              <div className="wallet-popover tray-enter" role="dialog" aria-label="Wallet details and actions">
+              <div className="wallet-popover" role="dialog" aria-label="Wallet and live positions">
                 {wallet ? (
                   <>
                     <div className="row-between" style={{ fontSize: "12px" }}>
-                      <span style={{ fontWeight: 600 }}>
+                      <span style={{ fontWeight: 560 }}>
                         {wallet.mode === "freighter" ? "Freighter Wallet" : "Testnet Demo Sponsor"}
                       </span>
-                      <span className="tag tag-neutral tnum">
+                      <span className="tag tag-neutral">
                         {walletXlm !== null ? `${formatXlm(walletXlm, 1)} XLM` : "…"}
                       </span>
                     </div>
@@ -297,62 +318,116 @@ export const Header: React.FC<HeaderProps> = ({
                         {copied ? <Check size={13} /> : <Copy size={13} />}
                       </button>
                     </div>
-                    {wallet.mode === "demo" ? (
-                      <>
+
+                    {(heldBuckets.length > 0 || lpValXlm > 0n || activeBetsCount > 0) && (
+                      <div className="wallet-positions">
+                        <div className="ledger-cell-label" style={{ padding: "0 4px 2px" }}>
+                          Positions
+                        </div>
+                        {heldBuckets.map(({ bucket, valXlm }) => (
+                          <button
+                            key={Number(bucket.id)}
+                            type="button"
+                            className="wallet-pos-row interactive"
+                            onClick={() => {
+                              setWalletMenuOpen(false);
+                              onJumpToBucket(Number(bucket.id));
+                            }}
+                          >
+                            <span className="row-inline" style={{ gap: "7px", fontWeight: 540 }}>
+                              <AssetBadge symbol={bucket.asset} size={18} />
+                              <span>{bucket.name}</span>
+                            </span>
+                            <span className="mono">{formatXlm(valXlm, 2)} XLM</span>
+                          </button>
+                        ))}
+                        {lpValXlm > 0n && (
+                          <button
+                            type="button"
+                            className="wallet-pos-row interactive"
+                            onClick={() => {
+                              setWalletMenuOpen(false);
+                              onSelectTab("earn");
+                            }}
+                          >
+                            <span style={{ fontWeight: 540 }}>Earn Pool LP</span>
+                            <span className="mono">{formatXlm(lpValXlm, 2)} XLM</span>
+                          </button>
+                        )}
+                        {activeBetsCount > 0 && (
+                          <button
+                            type="button"
+                            className="wallet-pos-row interactive"
+                            onClick={() => {
+                              setWalletMenuOpen(false);
+                              onSelectTab("predict");
+                            }}
+                          >
+                            <span style={{ fontWeight: 540 }}>Active Predictions</span>
+                            <span className="mono">{activeBetsCount} open</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px", borderTop: "1px solid var(--border-subtle)", paddingTop: "8px" }}>
+                      {wallet.mode === "demo" ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm interactive"
+                            disabled={Boolean(busy)}
+                            onClick={() => {
+                              setWalletMenuOpen(false);
+                              onConnectFreighter();
+                            }}
+                          >
+                            <Shield size={13} aria-hidden="true" />
+                            <span>Switch to Freighter</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm interactive"
+                            disabled={Boolean(busy)}
+                            onClick={() => {
+                              setWalletMenuOpen(false);
+                              onResetDemo();
+                            }}
+                          >
+                            <RefreshCw size={13} aria-hidden="true" />
+                            <span>Fresh 10k XLM Demo Account</span>
+                          </button>
+                        </>
+                      ) : (
                         <button
                           type="button"
                           className="btn btn-sm interactive"
                           disabled={Boolean(busy)}
                           onClick={() => {
                             setWalletMenuOpen(false);
-                            onConnectFreighter();
+                            onConnectDemo();
                           }}
                         >
-                          <Shield size={13} aria-hidden="true" />
-                          Switch to Freighter
+                          <span>Switch to Demo Sponsor</span>
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm interactive"
-                          disabled={Boolean(busy)}
-                          onClick={() => {
-                            setWalletMenuOpen(false);
-                            onResetDemo();
-                          }}
-                        >
-                          <RefreshCw size={13} aria-hidden="true" />
-                          Fresh Demo Account (10k XLM)
-                        </button>
-                      </>
-                    ) : (
+                      )}
                       <button
                         type="button"
-                        className="btn btn-sm interactive"
-                        disabled={Boolean(busy)}
+                        className="btn btn-sm btn-ghost interactive"
                         onClick={() => {
                           setWalletMenuOpen(false);
-                          onConnectDemo();
+                          onDisconnect();
                         }}
                       >
-                        Switch to Demo Sponsor
+                        <LogOut size={13} aria-hidden="true" />
+                        <span>Disconnect</span>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost interactive"
-                      onClick={() => {
-                        setWalletMenuOpen(false);
-                        onDisconnect();
-                      }}
-                    >
-                      <LogOut size={13} aria-hidden="true" />
-                      Disconnect
-                    </button>
+                    </div>
                   </>
                 ) : (
                   <>
                     <p className="prose-note" style={{ fontSize: "12.5px" }}>
-                      Sign directly with Freighter (Testnet) or launch an auto-funded Demo Sponsor account in one click.
+                      Sign with Freighter (Testnet) or spin up an auto-funded Demo Sponsor account in one click.
                     </p>
                     <button
                       type="button"
@@ -364,7 +439,7 @@ export const Header: React.FC<HeaderProps> = ({
                       }}
                     >
                       <Wallet size={13} aria-hidden="true" />
-                      Connect Freighter
+                      <span>Connect Freighter</span>
                     </button>
                     <button
                       type="button"
@@ -375,7 +450,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onConnectDemo();
                       }}
                     >
-                      Use 1-Click Demo Sponsor
+                      <span>1-Click Demo Sponsor</span>
                     </button>
                   </>
                 )}

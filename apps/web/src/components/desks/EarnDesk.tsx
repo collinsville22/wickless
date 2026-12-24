@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ChevronDown, Lock, ShieldCheck } from "lucide-react";
 import { ExposureSafetyGauge } from "../charts/ExposureSafetyGauge";
 import { AssetBadge } from "../common/AssetBadge";
-import { SplitNumber } from "../common/SplitNumber";
+import { MorphButton } from "../ui/MorphButton";
+import { RollingNumber } from "../ui/RollingNumber";
+import { SlidingSegmented } from "../ui/SlidingSegmented";
+import { SlidingTabs } from "../ui/SlidingTabs";
+import { SmoothCollapse } from "../ui/SmoothCollapse";
 import { formatXlm, middleTruncate } from "../../lib/format";
 import {
   bucketExposureXlm,
@@ -39,6 +43,16 @@ interface EarnDeskProps {
   onWithdrawLp: (shares: bigint) => void;
 }
 
+const AUDIT_TABS = [
+  { id: "exposure" as const, label: "Bucket Exposure" },
+  { id: "solvency" as const, label: "Solvency & CAP-0084" },
+];
+
+const SIDE_OPTIONS = [
+  { value: "deposit" as const, label: "Deposit XLM", tone: "long" as const },
+  { value: "withdraw" as const, label: "Withdraw" },
+];
+
 export const EarnDesk: React.FC<EarnDeskProps> = ({
   loading,
   contractId,
@@ -56,13 +70,14 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   onDepositLp,
   onWithdrawLp,
 }) => {
+  const [auditTab, setAuditTab] = useState<"exposure" | "solvency">("exposure");
   const [side, setSide] = useState<"deposit" | "withdraw">("deposit");
   const [amountInput, setAmountInput] = useState<string>("250");
   const [amountTouched, setAmountTouched] = useState<boolean>(false);
   const [useMuxed, setUseMuxed] = useState<boolean>(true);
+  const [muxEditorOpen, setMuxEditorOpen] = useState<boolean>(false);
   const [muxTouched, setMuxTouched] = useState<boolean>(false);
 
-  // Exact BigInt ERC-4626 virtual-offset LP share price & valuation
   const sharePrice = useMemo(() => {
     if (!poolState) return 1;
     return computeShareNavXlm(poolState.lp_xlm, poolState.lp_total_shares);
@@ -99,7 +114,6 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   );
   const totalFeesXlm = tradeFeesXlm + predFeesXlm;
 
-  // Honest dual-fee bar: never fabricate an 8% segment for 0.00 XLM fees!
   const tradeFeePct =
     totalFeesXlm === 0n
       ? 50
@@ -221,11 +235,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     return (
       <div className="workbench">
         <div className="stage">
-          <div className="skeleton" style={{ height: "280px" }} />
+          <div className="skeleton" style={{ height: "240px" }} />
           <div className="skeleton" style={{ height: "180px" }} />
         </div>
         <div className="ticket-col">
-          <div className="skeleton" style={{ height: "380px" }} />
+          <div className="skeleton" style={{ height: "360px" }} />
         </div>
       </div>
     );
@@ -233,7 +247,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
 
   return (
     <div className="workbench">
-      {/* Left 65% Solvency & Yield Stage (Stage-on-Ground) */}
+      {/* Left 65% Stage-on-Ground */}
       <div className="stage">
         <section className="stage-section" aria-label="Unified Earn Pool solvency overview">
           <div className="verdict-head" style={{ marginBottom: "20px" }}>
@@ -242,29 +256,27 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                 <span>Unified Earn Pool</span>
                 {conserved === true ? (
                   <span className="tag tag-long">
-                    <CheckCircle2 size={12} aria-hidden="true" />
+                    <CheckCircle2 size={11} aria-hidden="true" />
                     0-Stroop Conserved
                   </span>
                 ) : conserved === false ? (
-                  <span className="tag tag-short">Conservation Mismatch</span>
-                ) : (
-                  <span className="tag tag-neutral">Verifying…</span>
-                )}
+                  <span className="tag tag-short">Mismatch</span>
+                ) : null}
               </h1>
               <p className="verdict-sub">
-                One shared liquidity pool backing leveraged tokens and prediction markets. 80% of all protocol fees accrue directly to LP share price.
+                Shared liquidity backing leveraged tokens and predictions. 80% of all fees accrue directly to LP shares.
               </p>
             </div>
 
             <div className="kpi-stack">
-              <p className="kpi-value tnum">
+              <p className="kpi-value">
                 {poolState ? (
-                  <SplitNumber value={formatXlm(poolState.lp_xlm, 2)} unit="XLM TVL" />
+                  <RollingNumber value={formatXlm(poolState.lp_xlm, 2)} unit="XLM TVL" />
                 ) : (
                   "—"
                 )}
               </p>
-              <div className="verdict-sub tnum">Share price: {sharePrice.toFixed(5)} XLM</div>
+              <div className="verdict-sub mono">Share NAV {sharePrice.toFixed(5)} XLM</div>
             </div>
           </div>
 
@@ -276,11 +288,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
             />
           )}
 
-          <div style={{ marginTop: "20px", paddingTop: "16px", borderTop: "1px solid var(--border-subtle)" }}>
-            <div className="row-between" style={{ fontSize: "13px" }}>
-              <span style={{ fontWeight: 600 }}>Dual Fee Streams (80% to LPs)</span>
-              <span className="tnum" style={{ color: "var(--ink-muted)" }}>
-                Total accrued: <strong style={{ color: "var(--ink)" }}>{formatXlm(totalFeesXlm)} XLM</strong>
+          <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
+            <div className="row-between" style={{ fontSize: "12.5px" }}>
+              <span style={{ fontWeight: 540 }}>Dual Fee Streams (80% to LPs)</span>
+              <span className="mono" style={{ color: "var(--ink-muted)" }}>
+                Accrued <strong style={{ color: "var(--ink)" }}>{formatXlm(totalFeesXlm)} XLM</strong>
               </span>
             </div>
             <div className="dual-fee-bar" aria-hidden="true">
@@ -289,28 +301,35 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                 <div className="dual-fee-pred" style={{ width: `${100 - tradeFeePct}%` }} />
               )}
             </div>
-            <div className="row-between" style={{ marginTop: "6px", fontSize: "12px", color: "var(--ink-muted)" }}>
-              <span className="tnum">Leveraged Tokens: {formatXlm(tradeFeesXlm)} XLM</span>
-              <span className="tnum">Prediction Markets: {formatXlm(predFeesXlm)} XLM</span>
+            <div className="row-between mono" style={{ marginTop: "6px", fontSize: "11.5px", color: "var(--ink-muted)" }}>
+              <span>Leveraged Tokens {formatXlm(tradeFeesXlm)} XLM</span>
+              <span>Predictions {formatXlm(predFeesXlm)} XLM</span>
             </div>
           </div>
         </section>
 
-        {/* Active Bucket Exposure & NAV Breakdown Table */}
-        {buckets.length > 0 && (
-          <section className="panel" aria-label="Active leveraged token exposure breakdown">
-            <h2 style={{ margin: "0 0 10px", fontSize: "15px", fontWeight: 700 }}>
-              Active Bucket Exposure &amp; NAV
-            </h2>
+        {/* Consolidated Single Tabbed Lower Audit Region (No stacked white panels!) */}
+        <section className="stage-section" aria-label="Pool exposure and solvency audit">
+          <div style={{ marginBottom: "14px" }}>
+            <SlidingTabs
+              items={AUDIT_TABS}
+              value={auditTab}
+              onChange={setAuditTab}
+              ariaLabel="Earn pool audit views"
+              variant="underline"
+            />
+          </div>
+
+          {auditTab === "exposure" ? (
             <div className="data-table-wrap">
               <table className="data-table tnum">
                 <thead>
                   <tr>
                     <th>Token</th>
-                    <th>Leverage</th>
-                    <th className="num">NAV (XLM)</th>
+                    <th>Lev</th>
+                    <th className="num">NAV</th>
                     <th className="num">Backing</th>
-                    <th className="num">Pool Exposure</th>
+                    <th className="num">Exposure</th>
                     <th className="num">Fees</th>
                   </tr>
                 </thead>
@@ -322,249 +341,257 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                     return (
                       <tr key={Number(b.id)}>
                         <td>
-                          <span className="row-inline" style={{ gap: "7px", fontWeight: 700 }}>
+                          <span className="row-inline" style={{ gap: "7px", fontWeight: 540 }}>
                             <AssetBadge symbol={b.asset} size={20} />
                             <span>{b.name}</span>
                           </span>
                         </td>
-                        <td>
-                          <span className={lev < 0 ? "text-short" : "text-long"} style={{ fontWeight: 600 }}>
+                        <td className="mono">
+                          <span className={lev < 0 ? "text-short" : "text-long"}>
                             {lev > 0 ? `+${lev}x` : `${lev}x`}
                           </span>
-                          {b.is_coin_margined && (
-                            <span style={{ color: "var(--ink-muted)", fontSize: "11.5px", marginLeft: "5px" }}>
-                              Coin
-                            </span>
-                          )}
                         </td>
-                        <td className="num">{nav.toFixed(4)}</td>
-                        <td className="num">{formatXlm(b.bucket_xlm, 1)} XLM</td>
-                        <td className="num">{formatXlm(exp, 1)} XLM</td>
-                        <td className="num">{formatXlm(b.cumulative_fees_xlm, 2)} XLM</td>
+                        <td className="num mono">{nav.toFixed(4)}</td>
+                        <td className="num mono">{formatXlm(b.bucket_xlm, 1)} XLM</td>
+                        <td className="num mono">{formatXlm(exp, 1)} XLM</td>
+                        <td className="num mono">{formatXlm(b.cumulative_fees_xlm, 2)} XLM</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-          </section>
-        )}
-
-        {/* 5-Bucket Conservation & CAP-0084 Ledger */}
-        <section className="panel" aria-label="On-chain solvency and CAP-0084 ledger">
-          <h2 style={{ margin: "0 0 10px", fontSize: "15px", fontWeight: 700 }}>
-            0-Stroop Conservation &amp; CAP-0084 Ledger
-          </h2>
-          <div className="kv-list">
-            <div className="kv-row">
-              <span className="kv-label">Your LP Position</span>
-              <span className="kv-val tnum">
-                {formatXlm(userLpShares, 2)} sh ({formatXlm(userLpValueXlm, 2)} XLM)
-              </span>
+          ) : (
+            <div>
+              <div className="kv-list">
+                <div className="kv-row">
+                  <span className="kv-label">Your LP Position</span>
+                  <span className="kv-val mono">
+                    {formatXlm(userLpShares, 2)} sh ({formatXlm(userLpValueXlm, 2)} XLM)
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">5-Bucket Accounted Balance</span>
+                  <span className="kv-val mono">{formatXlm(accountedTotalXlm, 2)} XLM</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">LP + Leveraged Buckets</span>
+                  <span className="kv-val mono">
+                    {poolState
+                      ? `${formatXlm(poolState.lp_xlm, 1)} + ${formatXlm(poolState.total_bucket_xlm, 1)} XLM`
+                      : "—"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Predictions + Fee Reserve + Bonds</span>
+                  <span className="kv-val mono">
+                    {poolState
+                      ? `${formatXlm(poolState.total_prediction_xlm, 1)} + ${formatXlm(
+                          poolState.fee_reserve_xlm,
+                          2
+                        )} + ${formatXlm(poolState.total_bonds_xlm, 0)} XLM`
+                      : "—"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Asymmetric EMA Depth Guard</span>
+                  <span className="kv-val mono">
+                    {poolState ? `${formatXlm(poolState.ema_depth_xlm)} XLM` : "—"}
+                    {poolState && poolState.ema_depth_xlm < poolState.lp_xlm ? " (30m ramp)" : ""}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">
+                    CAP-0084 Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"}
+                  </span>
+                  <span className="kv-val mono">{formatXlm(muxLpTotal)} XLM routed</span>
+                </div>
+              </div>
+              <p className="prose-note" style={{ marginTop: "12px", fontSize: "12px" }}>
+                Mainnet SEP-41 token slot supports yield-bearing tokenized T-Bills (e.g., BENJI / USDY) alongside live fee yield.
+              </p>
             </div>
-            <div className="kv-row">
-              <span className="kv-label">Accounted Contract Balance (5 Buckets)</span>
-              <span className="kv-val tnum">{formatXlm(accountedTotalXlm, 2)} XLM</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">LP Pool + Leveraged Buckets</span>
-              <span className="kv-val tnum">
-                {poolState
-                  ? `${formatXlm(poolState.lp_xlm, 1)} + ${formatXlm(poolState.total_bucket_xlm, 1)} XLM`
-                  : "—"}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">Predictions + Fee Reserve + Bonds</span>
-              <span className="kv-val tnum">
-                {poolState
-                  ? `${formatXlm(poolState.total_prediction_xlm, 1)} + ${formatXlm(
-                      poolState.fee_reserve_xlm,
-                      2
-                    )} + ${formatXlm(poolState.total_bonds_xlm, 0)} XLM`
-                  : "—"}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">Asymmetric EMA Depth Guard</span>
-              <span className="kv-val tnum">
-                {poolState ? `${formatXlm(poolState.ema_depth_xlm)} XLM` : "—"}
-                {poolState && poolState.ema_depth_xlm < poolState.lp_xlm ? " (30m ramp)" : ""}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">
-                CAP-0084 Muxed Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"}
-              </span>
-              <span className="kv-val tnum">{formatXlm(muxLpTotal)} XLM routed</span>
-            </div>
-          </div>
-          <p className="prose-note" style={{ marginTop: "14px", fontSize: "12.5px" }}>
-            Testnet uses Native XLM SAC for frictionless 1-click verification. On Mainnet, the same Soroban SEP-41 token slot accepts yield-bearing tokenized T-Bills (such as BENJI or USDY) so idle liquidity earns baseline yield alongside trading and prediction fees.
-          </p>
+          )}
         </section>
       </div>
 
       {/* Right 35% Dimensional Deposit / Withdraw Ticket */}
       <aside className="ticket-col" aria-label="Earn Pool deposit and withdraw ticket">
         <div className="ticket-frame">
-        <form className="ticket" onSubmit={handleSubmit} noValidate>
-          <div className="seg-track" role="group" aria-label="Liquidity action">
-            <button
-              type="button"
-              className="seg-btn seg-long interactive"
-              aria-pressed={side === "deposit"}
-              onClick={() => handleSideChange("deposit")}
-            >
-              Deposit XLM
-            </button>
-            <button
-              type="button"
-              className="seg-btn interactive"
-              aria-pressed={side === "withdraw"}
-              onClick={() => handleSideChange("withdraw")}
-            >
-              Withdraw
-            </button>
-          </div>
+          <form className="ticket" onSubmit={handleSubmit} noValidate>
+            <SlidingSegmented
+              options={SIDE_OPTIONS}
+              value={side}
+              onChange={handleSideChange}
+              ariaLabel="Liquidity action"
+            />
 
-          <div className={`amount-box ${amountError ? "invalid" : ""}`}>
-            <div className="amount-box-top">
-              <label htmlFor="lp-amount-input">
-                {side === "deposit" ? "Deposit Amount" : "LP Shares to Redeem"}
-              </label>
-              <span className="tnum">
-                {side === "deposit"
-                  ? `Wallet: ${userXlmBalance !== null ? `${formatXlm(userXlmBalance, 1)} XLM` : "Auto-funded on click"}`
-                  : `Withdrawable: ${formatXlm(maxWithdrawableShares, 2)} sh`}
-              </span>
-            </div>
-            <div className="amount-input-row">
-              <input
-                id="lp-amount-input"
-                type="text"
-                inputMode="decimal"
-                className="amount-input tnum"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                onBlur={() => setAmountTouched(true)}
-                aria-invalid={Boolean(amountError)}
-                aria-describedby={amountError ? "lp-amount-err" : undefined}
-              />
-              <span className="amount-suffix">{side === "deposit" ? "XLM" : "SHARES"}</span>
-            </div>
-          </div>
-
-          {amountError && (
-            <div id="lp-amount-err" className="field-error">
-              {amountError}
-            </div>
-          )}
-
-          <div className="preset-row" role="group" aria-label="Amount percentage presets">
-            {[25, 50, 75, 100].map((pct) => (
-              <button
-                key={pct}
-                type="button"
-                className="preset-btn interactive tnum"
-                disabled={side === "withdraw" && maxWithdrawableShares <= 0n}
-                onClick={() => applyPreset(pct)}
-              >
-                {pct === 100 ? "Max" : `${pct}%`}
-              </button>
-            ))}
-          </div>
-
-          {side === "deposit" && (
-            <>
-              <div className="check-row">
-                <input
-                  id="use-mux-cb"
-                  type="checkbox"
-                  checked={useMuxed}
-                  onChange={(e) => setUseMuxed(e.target.checked)}
-                />
-                <label htmlFor="use-mux-cb" style={{ cursor: "pointer" }}>
-                  Route via Protocol 30 CAP-0084 <span className="mono">W...</span> muxed address
+            <div className={`amount-box ${amountError ? "invalid" : ""}`}>
+              <div className="amount-box-top">
+                <label htmlFor="lp-amount-input">
+                  {side === "deposit" ? "Deposit Amount" : "LP Shares"}
                 </label>
+                <span className="mono">
+                  {side === "deposit"
+                    ? userXlmBalance !== null
+                      ? `Bal ${formatXlm(userXlmBalance, 1)} XLM`
+                      : "Auto-funded"
+                    : `Avail ${formatXlm(maxWithdrawableShares, 2)} sh`}
+                </span>
               </div>
-
-              {useMuxed && (
-                <div className="field-group">
-                  <label className="field-label" htmlFor="mux-id-input">
-                    Sub-Account Mux ID (u64)
-                  </label>
-                  <input
-                    id="mux-id-input"
-                    type="text"
-                    inputMode="numeric"
-                    className="field-input mono tnum"
-                    value={muxIdStr}
-                    onChange={(e) => onMuxIdChange(e.target.value)}
-                    onBlur={() => setMuxTouched(true)}
-                    aria-invalid={Boolean(muxError)}
-                    aria-describedby={muxError ? "mux-id-err" : undefined}
-                  />
-                  {muxError ? (
-                    <span id="mux-id-err" className="field-error">
-                      {muxError}
-                    </span>
-                  ) : (
-                    muxPreview && (
-                      <span className="mono" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
-                        Target: {middleTruncate(muxPreview, 12, 10)}
-                      </span>
-                    )
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          {side === "withdraw" && pqLock?.locked && (
-            <div className="row-inline" style={{ fontSize: "12.5px", color: "var(--pq)" }}>
-              <Lock size={13} aria-hidden="true" />
-              <span>PQ Vault armed — Withdraw auto-signs a 3,309 B ML-DSA-65 proof.</span>
+              <div className="amount-input-row">
+                <input
+                  id="lp-amount-input"
+                  type="text"
+                  inputMode="decimal"
+                  className="amount-input"
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  onBlur={() => setAmountTouched(true)}
+                  aria-invalid={Boolean(amountError)}
+                  aria-describedby={amountError ? "lp-amount-err" : undefined}
+                />
+                <span className="amount-suffix">{side === "deposit" ? "XLM" : "SHARES"}</span>
+              </div>
             </div>
-          )}
 
-          <div className="kv-list">
-            <div className="kv-row">
-              <span className="kv-label">{side === "deposit" ? "Est. LP Shares" : "Est. XLM Returned"}</span>
-              <span className="kv-val tnum">{estTicketOut}</span>
+            {amountError && (
+              <div id="lp-amount-err" className="field-error">
+                {amountError}
+              </div>
+            )}
+
+            <div className="preset-row" role="group" aria-label="Amount percentage presets">
+              {[25, 50, 75, 100].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  className="preset-btn interactive"
+                  disabled={side === "withdraw" && maxWithdrawableShares <= 0n}
+                  onClick={() => applyPreset(pct)}
+                >
+                  {pct === 100 ? "Max" : `${pct}%`}
+                </button>
+              ))}
             </div>
-            <div className="kv-row">
-              <span className="kv-label">Max Withdrawable Now</span>
-              <span className="kv-val tnum">{formatXlm(maxWithdrawableXlm, 2)} XLM</span>
+
+            {/* Compact 1-Line CAP-0084 Progressive Disclosure (Enabled by default!) */}
+            {side === "deposit" && (
+              <div>
+                <button
+                  type="button"
+                  className="disclosure-bar interactive"
+                  aria-expanded={muxEditorOpen}
+                  onClick={() => setMuxEditorOpen((v) => !v)}
+                >
+                  <span className="mono">
+                    {useMuxed
+                      ? `CAP-0084 Mux #${parsedMux.ok ? parsedMux.value.toString() : "—"}`
+                      : "Standard deposit_lp"}
+                  </span>
+                  <span className="row-inline" style={{ gap: "4px", color: "var(--ink-muted)" }}>
+                    <span>Edit</span>
+                    <ChevronDown
+                      size={13}
+                      style={{
+                        transform: muxEditorOpen ? "rotate(180deg)" : "none",
+                        transition: "transform 220ms var(--ease-out)",
+                      }}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+                <SmoothCollapse open={muxEditorOpen}>
+                  <div style={{ paddingTop: "10px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <div className="check-row">
+                      <input
+                        id="use-mux-cb"
+                        type="checkbox"
+                        checked={useMuxed}
+                        onChange={(e) => setUseMuxed(e.target.checked)}
+                      />
+                      <label htmlFor="use-mux-cb" style={{ cursor: "pointer", fontSize: "12.5px" }}>
+                        Route via Protocol 30 <span className="mono">W...</span> muxed address
+                      </label>
+                    </div>
+                    {useMuxed && (
+                      <div className="field-group">
+                        <label className="field-label" htmlFor="mux-id-input">
+                          Sub-Account Mux ID (u64)
+                        </label>
+                        <input
+                          id="mux-id-input"
+                          type="text"
+                          inputMode="numeric"
+                          className="field-input mono"
+                          value={muxIdStr}
+                          onChange={(e) => onMuxIdChange(e.target.value)}
+                          onBlur={() => setMuxTouched(true)}
+                          aria-invalid={Boolean(muxError)}
+                          aria-describedby={muxError ? "mux-id-err" : undefined}
+                        />
+                        {muxError ? (
+                          <span id="mux-id-err" className="field-error">
+                            {muxError}
+                          </span>
+                        ) : (
+                          muxPreview && (
+                            <span className="mono" style={{ fontSize: "11px", color: "var(--ink-muted)" }}>
+                              {middleTruncate(muxPreview, 12, 10)}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </SmoothCollapse>
+              </div>
+            )}
+
+            {side === "withdraw" && pqLock?.locked && (
+              <div className="row-inline" style={{ fontSize: "12px", color: "var(--pq)" }}>
+                <Lock size={12} aria-hidden="true" />
+                <span>PQ Vault armed — Withdraw auto-signs ML-DSA-65 proof.</span>
+              </div>
+            )}
+
+            <div className="kv-list">
+              <div className="kv-row">
+                <span className="kv-label">{side === "deposit" ? "Est. LP Shares" : "Est. XLM Returned"}</span>
+                <span className="kv-val mono">{estTicketOut}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Max Withdrawable Now</span>
+                <span className="kv-val mono">{formatXlm(maxWithdrawableXlm, 2)} XLM</span>
+              </div>
             </div>
+
+            <MorphButton
+              type="submit"
+              variant="primary"
+              size="lg"
+              pending={busy === "Deposit Earn Pool" || busy === "Withdraw Earn Pool"}
+              pendingLabel={side === "deposit" ? "Depositing…" : "Withdrawing…"}
+              label={
+                side === "deposit"
+                  ? useMuxed
+                    ? "Deposit via CAP-0084"
+                    : "Deposit XLM"
+                  : "Withdraw Liquidity"
+              }
+              icon={<ShieldCheck size={15} aria-hidden="true" />}
+              disabled={
+                Boolean(busy) ||
+                !parsedAmount.ok ||
+                (side === "deposit" && useMuxed && !parsedMux.ok) ||
+                (side === "withdraw" && (maxWithdrawableShares <= 0n || amountStroops > maxWithdrawableShares))
+              }
+            />
+          </form>
+          <div className="ticket-tray-footer">
+            <span>20% idle liquidity buffer</span>
+            <span>CAP-0084 muxed ready</span>
           </div>
-
-          <button
-            type="submit"
-            className={`btn btn-lg interactive ${side === "deposit" ? "btn-long" : "btn-primary"}`}
-            disabled={
-              Boolean(busy) ||
-              !parsedAmount.ok ||
-              (side === "deposit" && useMuxed && !parsedMux.ok) ||
-              (side === "withdraw" && (maxWithdrawableShares <= 0n || amountStroops > maxWithdrawableShares))
-            }
-          >
-            <ShieldCheck size={16} aria-hidden="true" />
-            {side === "deposit"
-              ? busy === "Deposit Earn Pool"
-                ? "Depositing…"
-                : useMuxed
-                ? "Deposit via CAP-0084 W..."
-                : "Deposit XLM"
-              : busy === "Withdraw Earn Pool"
-              ? "Withdrawing…"
-              : "Withdraw Liquidity"}
-          </button>
-        </form>
-        <div className="ticket-tray-footer">
-          <span>20% idle liquidity buffer</span>
-          <span>CAP-0084 muxed ready</span>
-        </div>
         </div>
       </aside>
     </div>

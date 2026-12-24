@@ -23,7 +23,6 @@ export const ProbabilitySplitBar: React.FC<ProbabilitySplitBarProps> = ({
   const rawYesPct = hasPool ? Number((stakes[0] * 1000n) / total) / 10 : 50;
   const rawNoPct = hasPool ? 100 - rawYesPct : 50;
 
-  // Honest widths: never fabricate a 4% bar on a 0-stake side!
   const barYesPct = !hasPool
     ? 50
     : stakes[0] === 0n
@@ -41,14 +40,6 @@ export const ProbabilitySplitBar: React.FC<ProbabilitySplitBarProps> = ({
 
   return (
     <div>
-      <div className="prob-bar-head tnum">
-        <span className="text-long">
-          {labels[0]} · {Math.round(rawYesPct)}%
-        </span>
-        <span className="text-short">
-          {Math.round(rawNoPct)}% · {labels[1]}
-        </span>
-      </div>
       <div
         className="prob-track"
         role="img"
@@ -58,16 +49,17 @@ export const ProbabilitySplitBar: React.FC<ProbabilitySplitBarProps> = ({
         {barNoPct > 0 && <div className="prob-seg-no" style={{ width: `${barNoPct}%` }} />}
       </div>
       {onSelectOutcome && (
-        <div className="outcome-pick-row" style={{ marginTop: "10px" }}>
+        <div className="outcome-pick-row" style={{ marginTop: "8px" }}>
           {[0, 1].map((idx) => {
             const mine = userStakes?.[idx] ?? 0n;
+            const pct = idx === 0 ? Math.round(rawYesPct) : Math.round(rawNoPct);
             return (
               <button
                 key={idx}
                 type="button"
                 disabled={disabled}
-                className={`btn btn-sm interactive ${
-                  selectedOutcome === idx ? (idx === 0 ? "btn-long" : "btn-short") : ""
+                className={`outcome-btn interactive ${
+                  idx === 0 ? "outcome-btn--yes" : "outcome-btn--no"
                 }`}
                 aria-pressed={selectedOutcome === idx}
                 onClick={(e) => {
@@ -75,10 +67,11 @@ export const ProbabilitySplitBar: React.FC<ProbabilitySplitBarProps> = ({
                   onSelectOutcome(idx);
                 }}
               >
-                <span>{labels[idx]}</span>
-                <span className="mono tnum" style={{ opacity: 0.82 }}>
-                  {formatOdds(stakes[idx])}
-                  {mine > 0n ? ` · You ${formatXlm(mine, 1)}` : ` (${formatXlm(stakes[idx], 0)} XLM)`}
+                <span>
+                  {labels[idx]} <span className="mono">{pct}%</span>
+                </span>
+                <span className="mono" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
+                  {mine > 0n ? `You ${formatXlm(mine, 1)}` : formatOdds(stakes[idx])}
                 </span>
               </button>
             );

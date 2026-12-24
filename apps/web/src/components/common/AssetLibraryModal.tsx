@@ -14,6 +14,8 @@ import {
   readReflectorLastPrice,
 } from "../../lib/stellar";
 import { AssetBadge } from "./AssetBadge";
+import { SlidingSegmented } from "../ui/SlidingSegmented";
+import { SlidingTabs } from "../ui/SlidingTabs";
 
 type FilterTab = "all" | "live" | AssetCategory;
 
@@ -30,10 +32,10 @@ interface AssetLibraryModalProps {
 }
 
 const LEVERAGE_OPTIONS = [
-  { val: 3, label: "+3x Long" },
-  { val: 2, label: "+2x Long" },
-  { val: -2, label: "-2x Short" },
-  { val: -3, label: "-3x Short" },
+  { value: 3, label: "+3x", tone: "long" as const },
+  { value: 2, label: "+2x", tone: "long" as const },
+  { value: -2, label: "-2x", tone: "short" as const },
+  { value: -3, label: "-3x", tone: "short" as const },
 ];
 
 export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
@@ -52,7 +54,9 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
   const [leverage, setLeverage] = useState<number>(3);
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [fetchingCatalog, setFetchingCatalog] = useState<boolean>(false);
+  const [scrollMask, setScrollMask] = useState({ up: false, down: false });
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const fetchedRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -111,6 +115,17 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
     [buckets]
   );
 
+  const categoryTabs = useMemo(
+    () => [
+      { id: "all" as const, label: `All (${ORACLE_CATALOG.length})` },
+      { id: "live" as const, label: `Live (${liveAssetsSet.size})` },
+      { id: "majors" as const, label: "Majors" },
+      { id: "altcoins" as const, label: "Altcoins" },
+      { id: "fx" as const, label: "FX & Gold" },
+    ],
+    [liveAssetsSet.size]
+  );
+
   const filteredAssets = useMemo<CatalogAsset[]>(() => {
     const q = query.trim().toLowerCase();
     return ORACLE_CATALOG.filter((item) => {
@@ -129,6 +144,19 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
   useEffect(() => {
     setActiveIdx(0);
   }, [query, category, leverage]);
+
+  const updateScrollMask = () => {
+    const el = listRef.current;
+    if (!el) return;
+    setScrollMask({
+      up: el.scrollTop > 4,
+      down: el.scrollTop + el.clientHeight < el.scrollHeight - 4,
+    });
+  };
+
+  useEffect(() => {
+    if (open) updateScrollMask();
+  }, [open, filteredAssets.length]);
 
   const executeRow = async (item: CatalogAsset) => {
     const existing = bucketByAssetLev.get(`${item.symbol}:${leverage}`);
@@ -182,9 +210,9 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
         <div className="library-head">
           <div className="row-between">
             <div>
-              <strong style={{ fontSize: "15px" }}>Oracle-Verified Token Library</strong>
+              <strong style={{ fontSize: "15px", fontWeight: 560 }}>Token Library</strong>
               <span style={{ fontSize: "12px", color: "var(--ink-muted)", marginLeft: "8px" }}>
-                20 live Stellar Testnet feeds · Zero symbol typing
+                20 verified Stellar oracle feeds
               </span>
             </div>
             <button
@@ -193,12 +221,12 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
               aria-label="Close token library"
               onClick={onClose}
             >
-              <X size={16} aria-hidden="true" />
+              <X size={15} aria-hidden="true" />
             </button>
           </div>
 
           <div className="library-search-row">
-            <Search size={15} style={{ color: "var(--ink-muted)", flexShrink: 0 }} aria-hidden="true" />
+            <Search size={14} style={{ color: "var(--icon)", flexShrink: 0 }} aria-hidden="true" />
             <input
               ref={searchRef}
               type="text"
@@ -212,45 +240,32 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
           </div>
 
           <div className="library-controls">
-            <div className="row-inline" role="group" aria-label="Asset categories">
-              {(
-                [
-                  ["all", `All (${ORACLE_CATALOG.length})`],
-                  ["live", `Live (${liveAssetsSet.size})`],
-                  ["majors", "Majors"],
-                  ["altcoins", "Altcoins"],
-                  ["fx", "FX & Gold"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`btn btn-sm interactive ${category === id ? "btn-primary" : ""}`}
-                  aria-pressed={category === id}
-                  onClick={() => setCategory(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="seg-track seg-track-4" role="group" aria-label="Target leverage">
-              {LEVERAGE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.val}
-                  type="button"
-                  className={`seg-btn interactive ${opt.val > 0 ? "seg-long" : "seg-short"}`}
-                  aria-pressed={leverage === opt.val}
-                  onClick={() => setLeverage(opt.val)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <SlidingTabs
+              items={categoryTabs}
+              value={category}
+              onChange={setCategory}
+              ariaLabel="Asset categories"
+              variant="underline"
+            />
+            <SlidingSegmented
+              options={LEVERAGE_OPTIONS}
+              value={leverage}
+              onChange={setLeverage}
+              ariaLabel="Target leverage multiplier"
+              size="sm"
+            />
           </div>
         </div>
 
-        <div className="library-list" role="listbox" aria-label="Available oracle assets">
+        <div
+          ref={listRef}
+          onScroll={updateScrollMask}
+          data-can-scroll-up={scrollMask.up ? "true" : undefined}
+          data-can-scroll-down={scrollMask.down ? "true" : undefined}
+          className="library-list scroll-masked"
+          role="listbox"
+          aria-label="Available oracle assets"
+        >
           {filteredAssets.map((item, idx) => {
             const q = quotes[item.symbol];
             const derivedSym = deriveCanonicalTokenSymbol(item.symbol, leverage);
@@ -270,9 +285,12 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                   <div style={{ minWidth: 0 }}>
                     <div className="library-asset-name">
                       <span>{item.symbol}</span>
-                      <span style={{ fontWeight: 500, color: "var(--ink-secondary)" }}>{item.name}</span>
-                      {item.hasRedstone && <span className="tag tag-long">2 Feeds</span>}
-                      {item.subtitle && <span className="tag tag-neutral">{item.subtitle}</span>}
+                      <span style={{ fontWeight: 450, color: "var(--ink-secondary)" }}>{item.name}</span>
+                      {item.hasRedstone ? (
+                        <span className="tag tag-neutral">2 Feeds</span>
+                      ) : item.subtitle ? (
+                        <span className="tag tag-neutral">{item.subtitle}</span>
+                      ) : null}
                     </div>
                     <div className="library-asset-sub">
                       {item.hasRedstone
@@ -284,18 +302,18 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                   </div>
                 </div>
 
-                <div className="library-price-col tnum">
+                <div className="library-price-col mono">
                   <div className="library-price-main">
                     {q ? (
                       formatSmartUsdE7(q.median_price_e7)
                     ) : fetchingCatalog ? (
-                      <span className="skeleton" style={{ width: "62px", height: "14px" }} />
+                      <span className="skeleton" style={{ width: "60px", height: "14px" }} />
                     ) : (
                       "—"
                     )}
                   </div>
                   <div className="library-price-sub">
-                    {q ? `${q.spread_bps.toString()} bps spread` : "Live Testnet"}
+                    {q ? `${q.spread_bps.toString()} bps` : "Live Testnet"}
                   </div>
                 </div>
 
@@ -313,6 +331,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                     <button
                       type="button"
                       className="btn btn-sm interactive"
+                      data-leading="true"
                       disabled={Boolean(busy)}
                       onClick={() => void executeRow(item)}
                     >
@@ -326,7 +345,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
           })}
 
           {filteredAssets.length === 0 && (
-            <div style={{ padding: "24px", textAlign: "center", color: "var(--ink-muted)", fontSize: "13.5px" }}>
+            <div style={{ padding: "24px", textAlign: "center", color: "var(--ink-muted)", fontSize: "13px" }}>
               No live Stellar oracle feeds match &ldquo;{query}&rdquo;.
             </div>
           )}

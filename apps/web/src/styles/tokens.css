@@ -1,67 +1,71 @@
 :root {
-  /* === WICKLESS Design Philosophy: "Mineral Clearinghouse — Dimensional Daylight" === */
-  /* Inspired by Benji Taylor's dimensional software craft: one top-left light source,
-     stage-on-ground breathing room, and tactile lifted action instruments. */
+  /* === WICKLESS Design Philosophy: Swiss Mineral Paper + Benji Taylor Craft === */
+  /* Instrument Sans (Variable 400..700) + IBM Plex Mono (400/500/600)
+     Sovereign Obsidian (#111113) actions · Single Clearinghouse Cobalt (<3%) · Surgical Status */
 
-  /* 60% Cool Mineral Alabaster Ground */
-  --canvas: #f2f5f8;
-  --canvas-glow: #fbfdff;
+  /* Surfaces (Low-Glare Swiss Mineral Paper) */
+  --canvas: #f6f6f3;
+  --canvas-glow: #fcfcfa;
   --surface: #ffffff;
-  --surface-sheen: #fcfdfe;
-  --surface-subtle: #e9eff5;
-  --surface-hover: #f5f8fb;
-  --surface-glass: rgba(242, 245, 248, 0.84);
+  --surface-sheen: #fdfdfc;
+  --surface-subtle: #eeeeea;
+  --surface-hover: #f3f3ef;
+  --surface-glass: rgba(246, 246, 243, 0.84);
 
-  /* Dimensional Ticket Outer Tray */
-  --tray-bg-top: rgba(255, 255, 255, 0.86);
-  --tray-bg-bot: rgba(227, 235, 243, 0.72);
-  --tray-border: #c5d1de;
-  --paper-border: #d5dfe9;
+  /* Dimensional Ticket Outer Tray (1 Coherent Top-Left Light Source) */
+  --tray-bg-top: rgba(255, 255, 255, 0.90);
+  --tray-bg-bot: rgba(235, 235, 230, 0.78);
+  --tray-border: rgba(17, 17, 19, 0.12);
+  --paper-border: rgba(17, 17, 19, 0.08);
 
-  /* Architectural Hairlines (Slate-Tinted, Zero Mud) */
-  --border-subtle: #e4eaf0;
-  --border-default: #d6dfe8;
-  --border-strong: #bcc8d6;
+  /* Structural Hairlines */
+  --border-subtle: rgba(17, 17, 19, 0.065);
+  --border-default: rgba(17, 17, 19, 0.10);
+  --border-strong: rgba(17, 17, 19, 0.18);
 
-  /* Typographic Ink Hierarchy (5 Inks) */
-  --ink: #17222d;
-  --ink-secondary: #475869;
-  --ink-muted: #768798;
-  --ink-faint: #98a6b4;
+  /* Opaque Inks & Icons (Never translucent rgba on SVGs to avoid onion-skin overlap) */
+  --ink: #111113;
+  --ink-secondary: #52525b;
+  --ink-muted: #7c7c85;
+  --ink-faint: #a1a1aa;
+  --icon: #686870;
+  --icon-faint: #b4b4bc;
 
-  /* Earned Semantic Accents (10%) */
-  --long: #0d7a64;
-  --long-hover: #0a6653;
-  --long-soft: #eaf6f2;
-  --long-border: #b6ded4;
+  /* 1 Brand Voltage (<3% Viewport Budget): Clearinghouse Cobalt */
+  --pq: #2147d8;
+  --pq-hover: #1a3bb5;
+  --pq-soft: rgba(33, 71, 216, 0.075);
+  --pq-border: rgba(33, 71, 216, 0.22);
 
-  --short: #cf3824;
-  --short-hover: #b22d1b;
-  --short-soft: #fdf0ee;
-  --short-border: #f2c3bc;
+  /* Surgical Semantic Status (Quiet Text, 6px Dots, Soft 7% Washes — Never Neon Walls) */
+  --long: #13734c;
+  --long-hover: #0f5f3e;
+  --long-soft: rgba(19, 115, 76, 0.075);
+  --long-border: rgba(19, 115, 76, 0.22);
 
-  --warn: #a3520a;
-  --warn-soft: #fdf5e8;
-  --warn-border: #eed3a5;
+  --short: #b42334;
+  --short-hover: #961b2a;
+  --short-soft: rgba(180, 35, 52, 0.075);
+  --short-border: rgba(180, 35, 52, 0.22);
 
-  --pq: #2152d1;
-  --pq-hover: #1942ad;
-  --pq-soft: #eef3fe;
-  --pq-border: #c2d4fa;
+  --warn: #9a6310;
+  --warn-soft: rgba(154, 99, 16, 0.085);
+  --warn-border: rgba(154, 99, 16, 0.24);
 
-  --focus-ring: #17222d;
+  --focus-ring: #2147d8;
+  --focus-ring-soft: rgba(33, 71, 216, 0.14);
 
   /* Typography */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --text-kpi: clamp(28px, 3vw, 36px);
   --text-h2: clamp(19px, 1.8vw, 22px);
-  --text-body: 14.5px;
+  --text-body: 14px;
   --text-sm: 13px;
   --text-micro: 12px;
 
-  /* 4px Spacing Scale */
+  /* 4px / 8px Spacing Scale */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
@@ -71,41 +75,48 @@
   --s-7: 32px;
   --s-8: 44px;
 
-  /* Concentric Radii */
+  /* Concentric Radius Scale (R_outer = R_inner + padding) */
   --r-tray: 16px;
   --r-paper: 11px;
   --r-panel: 12px;
-  --r-control: 9px;
+  --r-control: 8px;
   --r-inner: 6px;
   --r-pill: 999px;
 
-  /* Coherent Top-Left Light Elevation Shadows (Slate-Tinted) */
+  /* Coherent Hairline-Ring + Physical Elevation Shadows */
   --shadow-tray:
     inset 0 1px 0 #ffffff,
     inset 1px 0 0 rgba(255, 255, 255, 0.72),
-    0 1px 2px rgba(27, 45, 64, 0.08),
-    0 20px 34px -20px rgba(27, 45, 64, 0.28);
+    0 1px 2px rgba(17, 17, 19, 0.06),
+    0 20px 34px -22px rgba(17, 17, 19, 0.24);
   --shadow-paper:
-    0 1px 2px rgba(27, 45, 64, 0.06),
-    0 4px 10px -6px rgba(27, 45, 64, 0.14);
+    0 1px 2px rgba(17, 17, 19, 0.04),
+    0 3px 8px -5px rgba(17, 17, 19, 0.08);
+  --shadow-segment:
+    0 1px 2px rgba(17, 17, 19, 0.08),
+    0 0 0 0.5px rgba(17, 17, 19, 0.06);
   --shadow-popover:
-    0 14px 36px -8px rgba(23, 34, 45, 0.16),
-    0 2px 6px rgba(23, 34, 45, 0.06);
+    0 0 0 1px rgba(17, 17, 19, 0.07),
+    0 6px 20px -4px rgba(17, 17, 19, 0.12),
+    0 14px 36px -8px rgba(17, 17, 19, 0.08);
   --shadow-btn-primary:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 1px 2px rgba(23, 34, 45, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(17, 17, 19, 0.16);
   --shadow-btn-subtle:
     inset 0 1px 0 #ffffff,
-    0 1px 1px rgba(23, 34, 45, 0.04);
+    0 1px 1px rgba(17, 17, 19, 0.03);
 
-  /* Motion (Caused, Unhurried) */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Benji Taylor Purpose-Matched Curves */
+  --ease-press: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-travel: cubic-bezier(0.45, 0, 0.1, 1);
+  --ease-collapse: cubic-bezier(0.4, 0, 0.2, 1);
   --t-press: 120ms;
   --t-ui: 160ms;
-  --t-tray: 220ms;
+  --t-tray: 240ms;
 
   /* Layout */
-  --shell-max: 1180px;
-  --ticket-w: 392px;
-  --topbar-h: 58px;
+  --shell-max: 1160px;
+  --ticket-w: 384px;
+  --topbar-h: 56px;
 }

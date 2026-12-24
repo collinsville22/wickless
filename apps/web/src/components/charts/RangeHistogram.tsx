@@ -1,5 +1,5 @@
 import React from "react";
-import { buildRangeLabels, formatSmartUsdE7, formatXlm } from "../../lib/format";
+import { buildRangeLabels, formatXlm } from "../../lib/format";
 
 interface RangeHistogramProps {
   thresholdsE7: bigint[];
@@ -61,7 +61,7 @@ export const RangeHistogram: React.FC<RangeHistogramProps> = ({
               onSelectOutcome?.(idx);
             }}
           >
-            <span className="tnum" style={{ fontWeight: 600 }}>
+            <span className="mono" style={{ fontWeight: 520 }}>
               {label}
               {isSpotHere && spotPriceE7 != null ? " · Spot" : ""}
               {isWinner ? " · Won" : ""}
@@ -78,18 +78,12 @@ export const RangeHistogram: React.FC<RangeHistogramProps> = ({
                 />
               )}
             </span>
-            <span className="mono tnum" style={{ textAlign: "right", color: "var(--ink-secondary)" }}>
+            <span className="mono" style={{ textAlign: "right", color: "var(--ink-secondary)" }}>
               {total > 0n ? `${Math.round(pct)}%` : "Open"}
             </span>
           </button>
         );
       })}
-      {spotPriceE7 != null && (
-        <div className="row-between" style={{ fontSize: "12px", color: "var(--ink-muted)", paddingTop: "2px" }}>
-          <span>Live multi-oracle spot: {formatSmartUsdE7(spotPriceE7)}</span>
-          <span className="tnum">Pool staked: {formatXlm(total)} XLM</span>
-        </div>
-      )}
     </div>
   );
 };

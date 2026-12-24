@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { CheckCircle2, ExternalLink } from "lucide-react";
 import deployment from "../../../deployments/testnet.json";
 import { KeyedStressReplay } from "./components/charts/WickStressChart";
 import { ActivityDrawer, ActivityEntry } from "./components/chrome/ActivityDrawer";
 import { Header } from "./components/chrome/Header";
-import { PortfolioStrip } from "./components/chrome/PortfolioStrip";
 import { ReceiptNotice, ReceiptToast } from "./components/chrome/ReceiptToast";
 import { AssetLibraryModal } from "./components/common/AssetLibraryModal";
 import { EarnDesk } from "./components/desks/EarnDesk";
@@ -62,7 +61,6 @@ export default function App() {
   const [stressReplay, setStressReplay] = useState<KeyedStressReplay | null>(null);
   const [muxIdStr, setMuxIdStr] = useState<string>("42");
 
-  // Controlled active selections + terminal overlays
   const [selectedBucketId, setSelectedBucketId] = useState<number>(0);
   const [selectedMarketId, setSelectedMarketId] = useState<number>(0);
   const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
@@ -76,6 +74,21 @@ export default function App() {
 
   const { status, refreshing, error, data, muxLpTotal, nowSec, refresh, mergeQuotes } =
     useWicklessData(CONTRACT_ID, wallet?.publicKey, muxIdBigInt, Boolean(busy));
+
+  // Count actionable claimable prediction payouts (only banner worth showing above the fold!)
+  const claimableCount = useMemo(() => {
+    if (!wallet) return 0;
+    let count = 0;
+    for (const m of data.predictions) {
+      if (!m.resolved) continue;
+      const pos = data.userPredictionPositions[Number(m.id)];
+      if (!pos || pos.claimed || pos.totalStake <= 0n) continue;
+      const winStake = pos.stakesByOutcome[Number(m.winning_outcome)] ?? 0n;
+      const winPool = m.outcome_stakes[Number(m.winning_outcome)] ?? 0n;
+      if (winStake > 0n || winPool === 0n) count += 1;
+    }
+    return count;
+  }, [wallet, data.predictions, data.userPredictionPositions]);
 
   const recordActivity = useCallback((label: string, notice: ReceiptNotice) => {
     const hashes = notice.txHashes?.length
@@ -270,7 +283,7 @@ export default function App() {
     });
   };
 
-  // --- Judge Proof Bar & On-Chain Refusal Actions ---
+  // --- Live Proof & Refusal Actions ---
   const handleTryLiveTrade = () =>
     void runAction("Try Live Trade", async (w) => {
       const muxW = encodeMuxedContractW(CONTRACT_ID, 42n);
@@ -287,7 +300,7 @@ export default function App() {
       return {
         notice: {
           tone: "ok",
-          title: "Live Testnet Trade Executed (Zero Liquidations)",
+          title: "Live Testnet Trade Executed",
           detail:
             "Routed 100 XLM via CAP-0084 W... muxed address into the Earn Pool and bought 50 XLM of BTC3L priced by live Reflector + RedStone feeds.",
           txHashes: [dep.txHash, buy.txHash],
@@ -385,7 +398,7 @@ export default function App() {
         notice: {
           tone: "ok",
           title: `Bought ${amountXlm} XLM of ${name}`,
-          detail: "Zero liquidation price · 80% exposure safety cap and live multi-oracle guard verified on-chain.",
+          detail: "Zero liquidation · 80% safety cap and live multi-oracle guard verified on-chain.",
           txHash: res.txHash,
         },
       };
@@ -410,7 +423,7 @@ export default function App() {
           tone: "ok",
           title: `Sold ${formatXlm(shares, 2)} ${name} shares`,
           detail: sig
-            ? "Verified 3,309 B NIST ML-DSA-65 post-quantum signature on-chain and settled to Native XLM."
+            ? "Verified 3,309 B NIST ML-DSA-65 post-quantum signature on-chain and settled to XLM."
             : "Settled directly back to Native XLM via live multi-oracle guard.",
           txHash: res.txHash,
         },
@@ -445,7 +458,7 @@ export default function App() {
         notice: {
           tone: "ok",
           title: `Launched ${symbol} Permissionlessly`,
-          detail: `Verified live ${asset} Stellar oracle feed on-chain. Shares the unified Earn Pool and 80% exposure cap.`,
+          detail: `Verified live ${asset} Stellar oracle feed on-chain. Shares the unified Earn Pool and 80% cap.`,
           txHash: res.txHash,
         },
       };
@@ -527,7 +540,7 @@ export default function App() {
           title: "Created Permissionless Prediction Market",
           detail:
             params.kind === 2
-              ? "Resolves via open bonded proposal + challenge window with zero central gatekeepers."
+              ? "Resolves via open bonded proposal + challenge window."
               : `Auto-settles on-chain via live ${params.asset} multi-oracle median price.`,
           txHash: res.txHash,
         },
@@ -541,7 +554,7 @@ export default function App() {
         notice: {
           tone: "ok",
           title: `Market #${marketId} Settled via Live Oracles`,
-          detail: "Winning outcome locked from Reflector + RedStone median feed. Winners can now claim payouts.",
+          detail: "Winning outcome locked from Reflector + RedStone median feed.",
           txHash: res.txHash,
         },
       };
@@ -558,7 +571,7 @@ export default function App() {
         notice: {
           tone: "ok",
           title: `Outcome Proposed for Market #${marketId}`,
-          detail: "50 XLM proposer bond posted on-chain. Challenge window is now open.",
+          detail: "50 XLM proposer bond posted on-chain. Challenge window is open.",
           txHash: res.txHash,
         },
       };
@@ -587,7 +600,7 @@ export default function App() {
         notice: {
           tone: "ok",
           title: `Finalized Market #${marketId}`,
-          detail: "Unchallenged outcome finalized and proposer bond returned. Winners can now claim payouts.",
+          detail: "Unchallenged outcome finalized and proposer bond returned.",
           txHash: res.txHash,
         },
       };
@@ -638,7 +651,7 @@ export default function App() {
         return {
           notice: {
             tone: "ok",
-            title: `Deposited ${amountXlm} XLM via CAP-0084 W...`,
+            title: `Deposited ${amountXlm} XLM via CAP-0084`,
             detail: `Routed to muxed sub-account #${muxId.toString()} (${middleTruncate(muxW, 10, 8)}).`,
             txHash: res.txHash,
           },
@@ -693,9 +706,9 @@ export default function App() {
       return {
         notice: {
           tone: "ok",
-          title: "Post-Quantum Vault Lock Armed (ML-DSA-65)",
+          title: "Post-Quantum Vault Lock Armed",
           detail:
-            "Registered 1,952 B NIST FIPS 204 public key on Stellar Protocol 30. Withdrawals and token sales now require a 3,309 B PQ signature.",
+            "Registered 1,952 B NIST FIPS 204 public key on Stellar Protocol 30.",
           txHash: res.txHash,
         },
       };
@@ -713,9 +726,9 @@ export default function App() {
       return {
         notice: {
           tone: "ok",
-          title: "Post-Quantum Vault Unlocked On-Chain",
+          title: "Post-Quantum Vault Unlocked",
           detail:
-            "Stellar Protocol 30 env.crypto().ml_dsa_65_verify validated your 3,309 B signature and incremented your vault nonce.",
+            "Stellar Protocol 30 env.crypto().ml_dsa_65_verify validated your 3,309 B signature.",
           txHash: res.txHash,
         },
       };
@@ -736,11 +749,21 @@ export default function App() {
         pqLocked={Boolean(data.pqLock?.locked)}
         wallet={wallet}
         walletXlm={data.userXlmBalance}
+        poolState={data.poolState}
+        buckets={data.buckets}
+        userBucketShares={data.userBucketShares}
+        userLpShares={data.userLpShares}
+        predictions={data.predictions}
+        userPredictionPositions={data.userPredictionPositions}
         activityCount={activity.length}
         refreshing={refreshing}
         busy={busy}
         onRefresh={() => void refresh()}
         onOpenActivity={() => setActivityOpen(true)}
+        onJumpToBucket={(id) => {
+          setSelectedBucketId(id);
+          setTab("trade");
+        }}
         onConnectFreighter={handleConnectFreighter}
         onConnectDemo={handleConnectDemo}
         onResetDemo={handleResetDemo}
@@ -755,22 +778,23 @@ export default function App() {
           </div>
         )}
 
-        <PortfolioStrip
-          wallet={wallet}
-          walletXlm={data.userXlmBalance}
-          poolState={data.poolState}
-          buckets={data.buckets}
-          userBucketShares={data.userBucketShares}
-          userLpShares={data.userLpShares}
-          predictions={data.predictions}
-          userPredictionPositions={data.userPredictionPositions}
-          pqLock={data.pqLock}
-          onJumpToBucket={(id) => {
-            setSelectedBucketId(id);
-            setTab("trade");
-          }}
-          onJumpToTab={setTab}
-        />
+        {claimableCount > 0 && tab !== "predict" && (
+          <div className="claim-banner tray-enter" role="status">
+            <span className="row-inline">
+              <CheckCircle2 size={14} aria-hidden="true" />
+              <span>
+                You have {claimableCount} settled prediction {claimableCount === 1 ? "payout" : "payouts"} ready to claim.
+              </span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm interactive"
+              onClick={() => setTab("predict")}
+            >
+              <span>Claim Now</span>
+            </button>
+          </div>
+        )}
 
         <ReceiptToast receipt={receipt} onDismiss={() => setReceipt(null)} />
 
@@ -796,7 +820,6 @@ export default function App() {
               onSyncToken={handleSyncToken}
               onRunStress={handleRunStress}
               onTryLiveTrade={handleTryLiveTrade}
-              onTestRefusal={handleTestUnsignedRefusal}
             />
           )}
 
@@ -862,7 +885,7 @@ export default function App() {
 
         <footer className="footer">
           <div className="row-inline">
-            <span>WICKLESS · Stellar Protocol 30 (Testnet)</span>
+            <span>WICKLESS · Protocol 30</span>
             <span>·</span>
             <a
               href={`${EXPLORER_CONTRACT_BASE}${CONTRACT_ID}`}
@@ -874,16 +897,10 @@ export default function App() {
               <ExternalLink size={11} aria-hidden="true" />
             </a>
           </div>
-          <div className="row-inline tnum">
-            <span>
-              <span className="kbd">/</span> Library · <span className="kbd">A</span> Activity
-            </span>
-            <span>·</span>
-            <span>
-              {data.lastSyncedAt
-                ? `Synced ${new Date(data.lastSyncedAt).toLocaleTimeString()}`
-                : "Syncing live ledger…"}
-            </span>
+          <div className="mono">
+            {data.lastSyncedAt
+              ? `Synced ${new Date(data.lastSyncedAt).toLocaleTimeString()}`
+              : "Syncing…"}
           </div>
         </footer>
       </main>

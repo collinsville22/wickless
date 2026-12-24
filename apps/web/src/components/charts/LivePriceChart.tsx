@@ -1,54 +1,127 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
-import { Activity, Zap } from "lucide-react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Activity } from "lucide-react";
 import { formatSmartUsdNumber } from "../../lib/format";
 import { PoolConfig, PricePoint, readReflectorHistory } from "../../lib/stellar";
+import { SlidingSegmented } from "../ui/SlidingSegmented";
 
 type Timeframe = "2H" | "6H" | "24H";
+
+export interface LiveScrubReadout {
+  priceUsd: number;
+  emaUsd: number | null;
+  deltaPct: number;
+  timeLabel: string;
+}
 
 interface LivePriceChartProps {
   asset: string;
   poolConfig: PoolConfig | null;
-  liveSpotE7: bigint | null;
-  onSwitchToWickMode: () => void;
+  chartModeControl: React.ReactNode;
+  onScrubChange?: (readout: LiveScrubReadout | null) => void;
 }
+
+const SAMPLES = 48;
 
 function computeEmaSeries(points: PricePoint[]): number[] {
   if (points.length === 0) return [];
   const out: number[] = [points[0].priceUsd];
   for (let i = 1; i < points.length; i++) {
     const dt = Math.max(1, points[i].timestamp - points[i - 1].timestamp);
-    // Exact contracts/wickless-pool/src/math.rs 300s half-life alpha = dt / (300 + dt)
     const alpha = dt / (300 + dt);
     out.push(out[i - 1] + (points[i].priceUsd - out[i - 1]) * alpha);
   }
   return out;
 }
 
-function formatTickTime(tsSec: number, tf: Timeframe): string {
-  const d = new Date(tsSec * 1000);
-  if (tf === "24H") {
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+/**
+ * Resample any series to a fixed SAMPLES=48 points and build a smooth Catmull-Rom cubic Bezier path
+ * so CSS `transition: d` smoothly morphs between 2H / 6H / 24H datasets (stageshow/kit/chart.tsx).
+ */
+function buildResampledSmoothPath(
+  vals: number[],
+  xStart: number,
+  plotW: number,
+  yOf: (v: number) => number
+): string {
+  if (vals.length < 2) return "";
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < SAMPLES; i++) {
+    const t = (i / (SAMPLES - 1)) * (vals.length - 1);
+    const lo = Math.floor(t);
+    const hi = Math.min(vals.length - 1, lo + 1);
+    const f = t - lo;
+    const v = vals[lo] + (vals[hi] - vals[lo]) * f;
+    pts.push({ x: xStart + (i / (SAMPLES - 1)) * plotW, y: yOf(v) });
   }
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return d;
 }
+
+/** 24-step binary search on SVGPathElement.getPointAtLength() so the scrub dot rides the exact drawn curve */
+function pointOnPathAtX(pathEl: SVGPathElement | null, targetX: number): { x: number; y: number } | null {
+  if (!pathEl) return null;
+  const total = pathEl.getTotalLength();
+  if (!Number.isFinite(total) || total <= 0) return null;
+  let lo = 0;
+  let hi = total;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) * 0.5;
+    const pt = pathEl.getPointAtLength(mid);
+    if (pt.x < targetX) lo = mid;
+    else hi = mid;
+  }
+  const res = pathEl.getPointAtLength((lo + hi) * 0.5);
+  return { x: res.x, y: res.y };
+}
+
+function formatTickTime(tsSec: number): string {
+  return new Date(tsSec * 1000).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+const TF_OPTIONS = [
+  { value: "2H" as const, label: "2H" },
+  { value: "6H" as const, label: "6H" },
+  { value: "24H" as const, label: "24H" },
+];
 
 export const LivePriceChart: React.FC<LivePriceChartProps> = ({
   asset,
   poolConfig,
-  liveSpotE7,
-  onSwitchToWickMode,
+  chartModeControl,
+  onScrubChange,
 }) => {
   const gradId = useId();
+  const pathRef = useRef<SVGPathElement | null>(null);
   const [tf, setTf] = useState<Timeframe>("2H");
   const [showEma, setShowEma] = useState<boolean>(true);
   const [points, setPoints] = useState<PricePoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [scrubPos, setScrubPos] = useState<{ x: number; y: number; visible: boolean }>({
+    x: 0,
+    y: 0,
+    visible: false,
+  });
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setHoverIdx(null);
+    setScrubPos((p) => ({ ...p, visible: false }));
+    onScrubChange?.(null);
     void readReflectorHistory(asset, tf, poolConfig)
       .then((pts) => {
         if (!cancelled) setPoints(pts);
@@ -67,8 +140,8 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
   const emaPoints = useMemo(() => computeEmaSeries(points), [points]);
 
   const W = 620;
-  const H = 228;
-  const PAD = { top: 20, right: 16, bottom: 28, left: 66 };
+  const H = 224;
+  const PAD = { top: 16, right: 12, bottom: 26, left: 64 };
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
 
@@ -84,7 +157,8 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
         yOf: () => PAD.top + plotH / 2,
       };
     }
-    const allVals = showEma ? [...points.map((p) => p.priceUsd), ...emaPoints] : points.map((p) => p.priceUsd);
+    const vals = points.map((p) => p.priceUsd);
+    const allVals = showEma ? [...vals, ...emaPoints] : vals;
     let lo = Math.min(...allVals);
     let hi = Math.max(...allVals);
     if (hi === lo) {
@@ -100,49 +174,52 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
     const xFn = (i: number) => PAD.left + (i / (points.length - 1)) * plotW;
     const yFn = (v: number) => PAD.top + ((hi - v) / (hi - lo)) * plotH;
 
-    const pLine = points.map((p, i) => `${i === 0 ? "M" : "L"}${xFn(i).toFixed(1)},${yFn(p.priceUsd).toFixed(1)}`).join(" ");
-    const aPath = `${pLine} L${xFn(points.length - 1).toFixed(1)},${(PAD.top + plotH).toFixed(1)} L${xFn(0).toFixed(1)},${(PAD.top + plotH).toFixed(1)} Z`;
-    const eLine = emaPoints.map((v, i) => `${i === 0 ? "M" : "L"}${xFn(i).toFixed(1)},${yFn(v).toFixed(1)}`).join(" ");
+    const pLine = buildResampledSmoothPath(vals, PAD.left, plotW, yFn);
+    const aPath = `${pLine} L${(PAD.left + plotW).toFixed(1)},${(PAD.top + plotH).toFixed(1)} L${PAD.left.toFixed(1)},${(PAD.top + plotH).toFixed(1)} Z`;
+    const eLine = buildResampledSmoothPath(emaPoints, PAD.left, plotW, yFn);
 
     return { minY: lo, maxY: hi, pricePath: pLine, areaPath: aPath, emaPath: eLine, xOf: xFn, yOf: yFn };
   }, [points, emaPoints, showEma, plotW, plotH]);
 
-  const activeIdx = points.length > 0 ? Math.min(hoverIdx ?? points.length - 1, points.length - 1) : 0;
-  const activePt = points[activeIdx];
   const firstPt = points[0];
-  const activeEma = emaPoints[activeIdx];
-
+  const lastPt = points[points.length - 1];
   const periodDeltaPct =
-    activePt && firstPt && firstPt.priceUsd > 0
-      ? ((activePt.priceUsd - firstPt.priceUsd) / firstPt.priceUsd) * 100
+    lastPt && firstPt && firstPt.priceUsd > 0
+      ? ((lastPt.priceUsd - firstPt.priceUsd) / firstPt.priceUsd) * 100
       : 0;
-  const isUp = periodDeltaPct >= 0;
-  const strokeColor = isUp ? "var(--long)" : "var(--short)";
+  const strokeColor = periodDeltaPct >= 0 ? "var(--long)" : "var(--short)";
 
-  const scrubFromClientX = (svg: SVGSVGElement, clientX: number) => {
+  const scrubAtSvgX = (svgX: number) => {
     if (points.length < 2) return;
-    const rect = svg.getBoundingClientRect();
-    const relX = ((clientX - rect.left) / rect.width) * W;
-    const clamped = Math.max(PAD.left, Math.min(W - PAD.right, relX));
-    const idx = Math.round(((clamped - PAD.left) / plotW) * (points.length - 1));
-    setHoverIdx(idx);
+    const clampedX = Math.max(PAD.left, Math.min(PAD.left + plotW, svgX));
+    const idx = Math.round(((clampedX - PAD.left) / plotW) * (points.length - 1));
+    const pt = points[idx];
+    const exact = pointOnPathAtX(pathRef.current, clampedX) ?? {
+      x: clampedX,
+      y: yOf(pt.priceUsd),
+    };
+    setScrubPos({ x: exact.x, y: exact.y, visible: true });
+
+    const delta =
+      firstPt && firstPt.priceUsd > 0 ? ((pt.priceUsd - firstPt.priceUsd) / firstPt.priceUsd) * 100 : 0;
+    onScrubChange?.({
+      priceUsd: pt.priceUsd,
+      emaUsd: showEma ? emaPoints[idx] ?? null : null,
+      deltaPct: delta,
+      timeLabel: formatTickTime(pt.timestamp),
+    });
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (points.length < 2) return;
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      setHoverIdx((prev) => Math.max(0, (prev ?? points.length - 1) - 1));
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      setHoverIdx((prev) => Math.min(points.length - 1, (prev ?? points.length - 1) + 1));
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      setHoverIdx(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      setHoverIdx(points.length - 1);
-    }
+  const handlePointer = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const svgX = ((e.clientX - rect.left) / rect.width) * W;
+    scrubAtSvgX(svgX);
+  };
+
+  const handleLeave = () => {
+    // Fade out cleanly right where the crosshair was (Benji chart-scrub rule)
+    setScrubPos((p) => ({ ...p, visible: false }));
+    onScrubChange?.(null);
   };
 
   const yTicks = [maxY, (maxY + minY) / 2, minY];
@@ -153,82 +230,35 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
 
   return (
     <div className="chart-wrap">
+      {/* Single unified 1-row chart control strip */}
       <div className="chart-toolbar">
-        <div className="row-inline">
-          <div className="seg-track seg-track-3" role="group" aria-label="On-chain oracle history timeframe">
-            {(["2H", "6H", "24H"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                className="seg-btn interactive"
-                aria-pressed={tf === t}
-                onClick={() => setTf(t)}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
+        {chartModeControl}
+        <div className="row-inline" style={{ gap: "8px" }}>
           <button
             type="button"
-            className={`btn btn-sm interactive ${showEma ? "btn-primary" : ""}`}
+            className="ema-toggle interactive"
             aria-pressed={showEma}
             onClick={() => setShowEma((v) => !v)}
           >
-            300s EMA
+            <span className="ema-dash-swatch" aria-hidden="true" />
+            <span>300s EMA</span>
           </button>
+          <SlidingSegmented
+            options={TF_OPTIONS}
+            value={tf}
+            onChange={setTf}
+            ariaLabel="Oracle history timeframe"
+            size="sm"
+          />
         </div>
-
-        <button
-          type="button"
-          className="btn btn-sm btn-refusal interactive"
-          onClick={onSwitchToWickMode}
-        >
-          <Zap size={13} aria-hidden="true" />
-          <span>Replay Flash Wick vs 5x Perp</span>
-        </button>
-      </div>
-
-      <div className="row-between">
-        <div className="chart-legend">
-          <span className="legend-item">
-            <span className="legend-swatch" style={{ background: strokeColor }} />
-            {asset} Oracle:{" "}
-            <strong className="tnum">
-              {activePt
-                ? formatSmartUsdNumber(activePt.priceUsd)
-                : liveSpotE7
-                ? formatSmartUsdNumber(Number(liveSpotE7) / 1e7)
-                : "—"}
-            </strong>
-            {points.length >= 2 && (
-              <span className={`tnum ${isUp ? "text-long" : "text-short"}`} style={{ fontWeight: 700 }}>
-                ({isUp ? "+" : ""}
-                {periodDeltaPct.toFixed(2)}%)
-              </span>
-            )}
-          </span>
-          {showEma && activeEma !== undefined && (
-            <span className="legend-item">
-              <span className="legend-swatch" style={{ background: "var(--pq)" }} />
-              300s EMA: <strong className="tnum">{formatSmartUsdNumber(activeEma)}</strong>
-            </span>
-          )}
-        </div>
-        <span className="mono tnum" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
-          {activePt
-            ? `${formatTickTime(activePt.timestamp, tf)} · ${points.length} on-chain ticks`
-            : loading
-            ? "Loading Reflector SEP-40…"
-            : "Reflector SEP-40"}
-        </span>
       </div>
 
       {loading && points.length === 0 ? (
-        <div className="skeleton" style={{ height: "228px", width: "100%" }} />
+        <div className="skeleton" style={{ height: "224px", width: "100%" }} />
       ) : points.length < 2 ? (
         <div
           style={{
-            height: "228px",
+            height: "224px",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -236,28 +266,27 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
             gap: "8px",
             color: "var(--ink-muted)",
             fontSize: "13px",
-            background: "var(--canvas)",
+            background: "var(--surface)",
+            border: "1px solid var(--border-subtle)",
             borderRadius: "var(--r-control)",
           }}
         >
-          <Activity size={18} aria-hidden="true" />
-          <span>Live Reflector historical ticks unavailable for {asset} in this window.</span>
+          <Activity size={16} aria-hidden="true" />
+          <span>Historical Reflector SEP-40 ticks unavailable for {asset} in this window.</span>
         </div>
       ) : (
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="chart-svg"
-          tabIndex={0}
           role="img"
-          aria-label={`${asset} live on-chain Reflector SEP-40 price history (${tf}). Use left and right arrow keys to inspect ticks.`}
-          onPointerMove={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
-          onPointerDown={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
-          onPointerLeave={() => setHoverIdx(null)}
-          onKeyDown={handleKeyDown}
+          aria-label={`${asset} live on-chain Reflector SEP-40 price history (${tf}).`}
+          onPointerMove={handlePointer}
+          onPointerDown={handlePointer}
+          onPointerLeave={handleLeave}
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.14" />
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.11" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
             </linearGradient>
           </defs>
@@ -292,64 +321,69 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
             <text
               key={idx}
               x={xOf(idx)}
-              y={H - 6}
+              y={H - 5}
               textAnchor="middle"
               fontSize="11"
               fill="var(--ink-muted)"
               className="mono"
             >
-              {formatTickTime(points[idx].timestamp, tf)}
+              {formatTickTime(points[idx].timestamp)}
             </text>
           ))}
 
-          <path d={areaPath} fill={`url(#${gradId})`} />
+          <path d={areaPath} fill={`url(#${gradId})`} className="chart-path-morph" />
 
           {showEma && (
             <path
               d={emaPath}
               fill="none"
               stroke="var(--pq)"
-              strokeWidth={1.6}
+              strokeWidth={1.4}
               strokeDasharray="4 3"
-              opacity={0.85}
+              opacity={0.78}
+              className="chart-path-morph"
             />
           )}
 
           <path
+            ref={pathRef}
             d={pricePath}
             fill="none"
             stroke={strokeColor}
-            strokeWidth={2.3}
+            strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
+            className="chart-path-morph"
           />
 
-          {/* Live pulse on latest on-chain tick */}
+          {/* Subtle live pulse on latest on-chain tick */}
           <circle
-            cx={xOf(points.length - 1)}
-            cy={yOf(points[points.length - 1].priceUsd)}
-            r="4.5"
+            cx={PAD.left + plotW}
+            cy={yOf(lastPt.priceUsd)}
+            r="4"
             fill={strokeColor}
             className="live-pulse"
           />
 
-          {/* Active scrub crosshair */}
-          <line
-            x1={xOf(activeIdx)}
-            y1={PAD.top}
-            x2={xOf(activeIdx)}
-            y2={H - PAD.bottom}
-            stroke="var(--border-strong)"
-            strokeWidth={1}
-          />
-          <circle
-            cx={xOf(activeIdx)}
-            cy={yOf(activePt.priceUsd)}
-            r="4.5"
-            fill={strokeColor}
-            stroke="var(--surface)"
-            strokeWidth="2"
-          />
+          {/* Continuous path-tracking scrub hairline & ringed dot */}
+          <g className="chart-scrub-layer" style={{ opacity: scrubPos.visible ? 1 : 0 }}>
+            <line
+              x1={scrubPos.x}
+              y1={PAD.top}
+              x2={scrubPos.x}
+              y2={H - PAD.bottom}
+              stroke="var(--border-strong)"
+              strokeWidth={1}
+            />
+            <circle
+              cx={scrubPos.x}
+              cy={scrubPos.y}
+              r="4.5"
+              fill={strokeColor}
+              stroke="var(--surface)"
+              strokeWidth="2"
+            />
+          </g>
         </svg>
       )}
     </div>

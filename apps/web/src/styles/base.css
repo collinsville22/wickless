@@ -10,11 +10,12 @@ body {
   padding: 0;
   min-height: 100%;
   background-color: var(--canvas);
-  background-image: radial-gradient(ellipse 90% 55% at 18% -8%, var(--canvas-glow) 0%, transparent 65%);
+  background-image: radial-gradient(ellipse 85% 50% at 15% -6%, var(--canvas-glow) 0%, transparent 65%);
   background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 450;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -52,7 +53,7 @@ a {
   padding: 8px 14px;
   border-radius: var(--r-control);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 520;
   text-decoration: none;
 }
 
@@ -64,17 +65,19 @@ a {
 
 .tnum {
   font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
 .shell {
   max-width: var(--shell-max);
   margin: 0 auto;
-  padding: var(--s-5) var(--s-5) var(--s-8);
+  padding: var(--s-6) var(--s-5) var(--s-8);
 }
 
 .workbench {
@@ -94,7 +97,7 @@ a {
 .ticket-col {
   min-width: 0;
   position: sticky;
-  top: calc(var(--topbar-h) + 20px);
+  top: calc(var(--topbar-h) + 24px);
 }
 
 @media (max-width: 980px) {
@@ -117,19 +120,21 @@ a {
 /* Tactile Press & Safe Hover Physics */
 .interactive {
   touch-action: manipulation;
+  will-change: transform;
   transition:
-    transform var(--t-press) var(--ease-out),
-    background-color var(--t-ui) var(--ease-out),
-    border-color var(--t-ui) var(--ease-out),
-    box-shadow var(--t-ui) var(--ease-out),
-    color var(--t-ui) var(--ease-out),
-    opacity var(--t-ui) var(--ease-out);
+    transform var(--t-press) var(--ease-press),
+    background-color var(--t-ui) ease,
+    border-color var(--t-ui) ease,
+    box-shadow var(--t-ui) ease,
+    color var(--t-ui) ease,
+    opacity var(--t-ui) ease;
 }
 
 .interactive:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: scale(0.97);
 }
 
+/* Crisp Cobalt Focus Halo (Never double black border!) */
 :where(button, a, summary, [tabindex]):focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring);
@@ -172,7 +177,7 @@ select:focus-visible {
   animation: shimmer 1.4s ease-in-out infinite;
 }
 
-/* Benji motion.md: Page swap keeps chrome steady and crossfades body with a subtle 6px rise */
+/* Benji motion.md: Body crossfade + 6px vertical settle while header stays rock-steady */
 @keyframes stageSwap {
   from {
     opacity: 0;
@@ -188,19 +193,68 @@ select:focus-visible {
   animation: stageSwap 200ms var(--ease-out);
 }
 
-@keyframes trayEnter {
+@keyframes popoverFade {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverSurface {
+  from {
+    transform: scale(0.96);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes trayEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
 .tray-enter {
-  animation: trayEnter var(--t-tray) var(--ease-out);
+  animation: trayEnter 200ms var(--ease-out);
+}
+
+/* Animated Scroll-Edge Masks (Benji teaching/edges.css) */
+@property --edge-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --edge-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.scroll-masked {
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--edge-top),
+    #000 calc(100% - var(--edge-bottom)),
+    transparent
+  );
+  transition: --edge-top 150ms ease, --edge-bottom 150ms ease;
+}
+
+.scroll-masked[data-can-scroll-up="true"] {
+  --edge-top: 10px;
+}
+
+.scroll-masked[data-can-scroll-down="true"] {
+  --edge-bottom: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {

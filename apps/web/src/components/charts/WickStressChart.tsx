@@ -3,6 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { formatSmartUsdE7, formatSmartUsdNumber } from "../../lib/format";
 import { clampWickPrice, computeBucketPnlDelta } from "../../lib/math";
 import { StressReplayResult } from "../../lib/stellar";
+import { SlidingSegmented } from "../ui/SlidingSegmented";
 
 type ScenarioId = "normal" | "wick18" | "cascade30";
 
@@ -11,7 +12,6 @@ interface ScenarioMeta {
   longLabel: string;
   shortLabel: string;
   crashBps: number;
-  // Spot multipliers (for Longs, downside wick; for Shorts, inverted to upside squeeze!)
   spotDeltaPct: number[];
   dtStepSec: number[];
 }
@@ -19,16 +19,16 @@ interface ScenarioMeta {
 const SCENARIO_SPECS: Record<ScenarioId, ScenarioMeta> = {
   normal: {
     id: "normal",
-    longLabel: "Normal ±4%",
-    shortLabel: "Normal ±4%",
+    longLabel: "±4%",
+    shortLabel: "±4%",
     crashBps: 400,
     spotDeltaPct: [0, 0.8, 2.1, 1.2, -2.4, -4.0, -2.6, -0.7, 1.4, 2.8, 3.5],
     dtStepSec: [0, 2, 2, 2, 1, 2, 3, 6, 12, 15, 15],
   },
   wick18: {
     id: "wick18",
-    longLabel: "-18% Flash Wick",
-    shortLabel: "+18% Short Squeeze",
+    longLabel: "-18% Wick",
+    shortLabel: "+18% Squeeze",
     crashBps: 1800,
     spotDeltaPct: [0, 0.2, -0.4, -1.6, -18.0, -8.5, -2.2, -0.6, 0.5, 1.2, 1.8],
     dtStepSec: [0, 2, 2, 2, 1, 2, 3, 6, 12, 15, 15],
@@ -36,7 +36,7 @@ const SCENARIO_SPECS: Record<ScenarioId, ScenarioMeta> = {
   cascade30: {
     id: "cascade30",
     longLabel: "-30% Cascade",
-    shortLabel: "+30% Squeeze Cascade",
+    shortLabel: "+30% Cascade",
     crashBps: 3000,
     spotDeltaPct: [0, -0.6, -4.5, -16.0, -30.0, -21.5, -14.0, -8.8, -5.2, -3.0, -1.4],
     dtStepSec: [0, 2, 2, 2, 1, 2, 3, 6, 12, 15, 15],
@@ -56,6 +56,7 @@ interface WickStressChartProps {
   spotPriceE7: bigint | null;
   targetLev: number;
   isCoinMargined: boolean;
+  chartModeControl: React.ReactNode;
   stressReplay: KeyedStressReplay | null;
   busy: boolean;
   onVerifyOnChain: (crashBps: number) => void;
@@ -66,6 +67,7 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
   spotPriceE7,
   targetLev,
   isCoinMargined,
+  chartModeControl,
   stressReplay,
   busy,
   onVerifyOnChain,
@@ -79,15 +81,14 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
   const baseSpotE7 = spotPriceE7 && spotPriceE7 > 0n ? spotPriceE7 : 470_000_000_000n;
   const baseSpotUsd = Number(baseSpotE7) / 1e7;
 
-  // Dynamically compute exact Soroban math curves matching contracts/wickless-pool/src/math.rs!
   const { spotPath, wicklessPath, classicPath, liqIndex } = useMemo(() => {
-    const dir = isShort ? -1 : 1; // Flip shock upward for Short tokens (short squeeze!)
+    const dir = isShort ? -1 : 1;
     const spots = spec.spotDeltaPct.map((d) => 100 + dir * d);
 
     const wPath: number[] = [100];
     const cPath: number[] = [100];
 
-    let curBucket = 10_000_000_000n; // 1000 XLM virtual reference
+    let curBucket = 10_000_000_000n;
     let lastP = baseSpotE7;
     let emaP = baseSpotE7;
     const lpDepth = 100_000_000_000n;
@@ -112,7 +113,6 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
       emaP = newEma;
       wPath.push(Math.max(1, (Number(curBucket) / 10_000_000_000) * 100));
 
-      // Classic 5x isolated perp (liquidated at >=80% margin loss -> <=20% equity)
       if (classicAlive) {
         const spotRetPct = spots[i] - 100;
         const eq = 100 + classicLev * spotRetPct;
@@ -132,8 +132,8 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
   }, [spec, baseSpotE7, targetLev, isCoinMargined, isShort]);
 
   const W = 620;
-  const H = 228;
-  const PAD = { top: 20, right: 16, bottom: 28, left: 42 };
+  const H = 224;
+  const PAD = { top: 16, right: 12, bottom: 26, left: 42 };
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
 
@@ -171,21 +171,14 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
     setHoverIdx(idx);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      setHoverIdx((prev) => Math.max(0, (prev ?? activeIdx) - 1));
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      setHoverIdx((prev) => Math.min(spotPath.length - 1, (prev ?? activeIdx) + 1));
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      setHoverIdx(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      setHoverIdx(spotPath.length - 1);
-    }
-  };
+  const scenarioOptions = useMemo(
+    () =>
+      (Object.values(SCENARIO_SPECS) as ScenarioMeta[]).map((s) => ({
+        value: s.id,
+        label: isShort ? s.shortLabel : s.longLabel,
+      })),
+    [isShort]
+  );
 
   const matchingReplay =
     stressReplay && stressReplay.asset === asset && stressReplay.crashBps === spec.crashBps
@@ -196,72 +189,65 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
 
   return (
     <div className="chart-wrap">
+      {/* Single unified 1-row chart control strip */}
       <div className="chart-toolbar">
-        <div className="seg-track seg-track-3" role="group" aria-label="Flash wick stress scenario">
-          {(Object.values(SCENARIO_SPECS) as ScenarioMeta[]).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="seg-btn interactive"
-              aria-pressed={scenarioId === s.id}
-              onClick={() => {
-                setScenarioId(s.id);
-                setHoverIdx(null);
-              }}
-            >
-              {isShort ? s.shortLabel : s.longLabel}
-            </button>
-          ))}
+        {chartModeControl}
+        <div className="row-inline" style={{ gap: "8px" }}>
+          <SlidingSegmented
+            options={scenarioOptions}
+            value={scenarioId}
+            onChange={(next) => {
+              setScenarioId(next);
+              setHoverIdx(null);
+            }}
+            ariaLabel="Flash wick stress scenario"
+            size="sm"
+          />
+          <button
+            type="button"
+            className="btn btn-sm interactive"
+            data-leading="true"
+            disabled={busy || !spotPriceE7}
+            onClick={() => onVerifyOnChain(spec.crashBps)}
+          >
+            <ShieldCheck size={13} aria-hidden="true" />
+            <span>{busy ? "Verifying…" : "Verify On-Chain"}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm interactive"
-          disabled={busy || !spotPriceE7}
-          onClick={() => onVerifyOnChain(spec.crashBps)}
-        >
-          <ShieldCheck size={14} aria-hidden="true" />
-          <span>{busy ? "Verifying…" : "Verify On-Chain"}</span>
-        </button>
       </div>
 
-      <div className="row-between">
-        <div className="chart-legend">
-          <span className="legend-item">
-            <span className="legend-swatch" style={{ background: "var(--long)" }} />
+      {/* Single quiet readout line (replaces heavy legend) */}
+      <div className="row-between tnum" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
+        <div className="row-inline" style={{ gap: "14px" }}>
+          <span>
             WICKLESS {targetLev > 0 ? `+${targetLev}x` : `${targetLev}x`}:{" "}
-            <strong className="tnum text-long">{wicklessVal.toFixed(1)}%</strong>
+            <strong className="mono text-long">{wicklessVal.toFixed(1)}%</strong>
           </span>
-          <span className="legend-item">
-            <span className="legend-swatch" style={{ background: "var(--short)" }} />
-            Classic {isShort ? "-5x" : "+5x"} Perp:{" "}
-            <strong className="tnum text-short">
-              {classicDead ? "Liquidated (0%)" : `${classicVal.toFixed(1)}%`}
+          <span>
+            Classic {isShort ? "-5x" : "+5x"}:{" "}
+            <strong className="mono text-short">
+              {classicDead ? "Liquidated" : `${classicVal.toFixed(1)}%`}
             </strong>
           </span>
-          <span className="legend-item">
-            <span className="legend-swatch" style={{ background: "var(--ink-muted)" }} />
-            {asset}: <strong className="tnum">{formatSmartUsdNumber(spotUsdAtTick)}</strong>
+          <span>
+            {asset} <strong className="mono" style={{ color: "var(--ink)" }}>{formatSmartUsdNumber(spotUsdAtTick)}</strong>
           </span>
         </div>
-        <span className="mono tnum" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
-          t = {TIME_TICKS[activeIdx]}
-        </span>
+        <span className="mono">t = {TIME_TICKS[activeIdx]}</span>
       </div>
 
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="chart-svg"
-        tabIndex={0}
         role="img"
-        aria-label={`${isShort ? spec.shortLabel : spec.longLabel} survival comparison: WICKLESS ${targetLev}x versus Classic 5x Perp. Use left and right arrow keys to inspect.`}
+        aria-label={`${isShort ? spec.shortLabel : spec.longLabel} survival comparison: WICKLESS ${targetLev}x versus Classic 5x Perp.`}
         onPointerMove={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
         onPointerDown={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
         onPointerLeave={() => setHoverIdx(null)}
-        onKeyDown={handleKeyDown}
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--long)" stopOpacity="0.14" />
+            <stop offset="0%" stopColor="var(--long)" stopOpacity="0.11" />
             <stop offset="100%" stopColor="var(--long)" stopOpacity="0" />
           </linearGradient>
         </defs>
@@ -275,7 +261,7 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
                 y1={y}
                 x2={W - PAD.right}
                 y2={y}
-                stroke={tick === 100 ? "var(--border-strong)" : "var(--border-subtle)"}
+                stroke={tick === 100 ? "var(--border-default)" : "var(--border-subtle)"}
                 strokeWidth={1}
               />
               <text
@@ -296,7 +282,7 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
           <text
             key={idx}
             x={xOf(idx)}
-            y={H - 6}
+            y={H - 5}
             textAnchor="middle"
             fontSize="11"
             fill="var(--ink-muted)"
@@ -311,17 +297,16 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
         <path
           d={spotD}
           fill="none"
-          stroke="var(--ink-muted)"
-          strokeWidth={1.4}
+          stroke="var(--ink-faint)"
+          strokeWidth={1.3}
           strokeDasharray="4 4"
-          opacity={0.7}
         />
 
         <path
           d={classicD}
           fill="none"
           stroke="var(--short)"
-          strokeWidth={2}
+          strokeWidth={1.8}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -330,16 +315,16 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
           d={wicklessD}
           fill="none"
           stroke="var(--long)"
-          strokeWidth={2.5}
+          strokeWidth={2.2}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
 
         {liqIndex !== null && (
           <g transform={`translate(${xOf(liqIndex)}, ${yOf(0)})`}>
-            <circle r="5.5" fill="var(--short)" stroke="var(--surface)" strokeWidth="2" />
-            <text x="10" y="-6" fontSize="11" fontWeight="700" fill="var(--short)">
-              ✕ Liquidated
+            <circle r="4.5" fill="var(--short)" stroke="var(--surface)" strokeWidth="2" />
+            <text x="9" y="-6" fontSize="11" fontWeight="600" fill="var(--short)">
+              Liquidated
             </text>
           </g>
         )}
@@ -364,7 +349,7 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
           <circle
             cx={xOf(activeIdx)}
             cy={yOf(classicVal)}
-            r="4"
+            r="3.8"
             fill="var(--short)"
             stroke="var(--surface)"
             strokeWidth="2"
@@ -379,16 +364,13 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
               On-Chain Replay ({formatSmartUsdE7(matchingReplay.start_price_e7)} →{" "}
               {formatSmartUsdE7(matchingReplay.crash_price_e7)})
             </span>
-            <span className="kv-val tnum">
+            <span className="kv-val mono">
               <span className="text-long">
-                WICKLESS 3x: {(Number(matchingReplay.wickless_3x_nav_bps) / 100).toFixed(2)}% NAV (Survived)
+                WICKLESS {(Number(matchingReplay.wickless_3x_nav_bps) / 100).toFixed(2)}%
               </span>
               {" · "}
               <span className="text-short">
-                Classic 5x:{" "}
-                {matchingReplay.classic_5x_liquidated
-                  ? "Liquidated (-100%)"
-                  : `${(Number(matchingReplay.classic_5x_pnl_bps) / 100).toFixed(1)}%`}
+                Classic 5x: {matchingReplay.classic_5x_liquidated ? "Liquidated" : `${(Number(matchingReplay.classic_5x_pnl_bps) / 100).toFixed(1)}%`}
               </span>
             </span>
           </div>

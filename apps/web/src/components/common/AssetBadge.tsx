@@ -1,30 +1,16 @@
 import React from "react";
-import { getAssetMeta } from "../../lib/assets";
 
 interface AssetBadgeProps {
   symbol: string;
   size?: number;
 }
 
-const PALETTE: Record<string, { bg: string; fg: string; border: string }> = {
-  BTC: { bg: "#fef3c7", fg: "#b45309", border: "#f5d08a" },
-  ETH: { bg: "#eef2ff", fg: "#3730a3", border: "#c7d2fe" },
-  SOL: { bg: "#ecfdf5", fg: "#047857", border: "#a7f3d0" },
-  XLM: { bg: "#f2f1ec", fg: "#141413", border: "#d6d4cc" },
-  XAU: { bg: "#fef3c7", fg: "#92400e", border: "#eab308" },
-  EUR: { bg: "#eff6ff", fg: "#1d4ed8", border: "#bfdbfe" },
-  GBP: { bg: "#f5f3ff", fg: "#6d28d9", border: "#ddd6fe" },
-  CHF: { bg: "#fef2f2", fg: "#b91c1c", border: "#fecaca" },
-};
-
+/**
+ * Monochrome Mineral Disc (Zero Rainbow Pastel Squares).
+ * Unified #eeeeea circular disc + hairline ring + opaque #111113 vector symbol.
+ */
 export const AssetBadge: React.FC<AssetBadgeProps> = ({ symbol, size = 26 }) => {
   const sym = symbol.toUpperCase();
-  const meta = getAssetMeta(sym);
-  const style =
-    PALETTE[sym] ??
-    (meta.category === "fx"
-      ? { bg: "#eff6ff", fg: "#1e40af", border: "#bfdbfe" }
-      : { bg: "#f2f1ec", fg: "#3d3c39", border: "#d6d4cc" });
 
   return (
     <svg
@@ -35,50 +21,48 @@ export const AssetBadge: React.FC<AssetBadgeProps> = ({ symbol, size = 26 }) => 
       aria-hidden="true"
       style={{ flexShrink: 0, display: "block" }}
     >
-      <rect
-        x="0.75"
-        y="0.75"
-        width="26.5"
-        height="26.5"
-        rx="7.5"
-        fill={style.bg}
-        stroke={style.border}
-        strokeWidth="1.2"
+      <circle
+        cx="14"
+        cy="14"
+        r="13.25"
+        fill="#eeeeea"
+        stroke="#dadad5"
+        strokeWidth="1"
       />
       {sym === "BTC" ? (
-        <g stroke={style.fg} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M11 8v12M14.5 7v2M14.5 19v2M11 9.5h4.2a2.2 2.2 0 0 1 0 4.4H11m0 0h4.7a2.4 2.4 0 0 1 0 4.8H11" />
+        <g stroke="#111113" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M11 8.5v11M14.2 7.5v1.8M14.2 18.7v1.8M11 9.8h3.9a2 2 0 0 1 0 4.1H11m0 0h4.4a2.2 2.2 0 0 1 0 4.4H11" />
         </g>
       ) : sym === "ETH" ? (
-        <g stroke={style.fg} strokeWidth="1.6" strokeLinejoin="round">
-          <path d="M14 6.5 9.2 14.2 14 17l4.8-2.8L14 6.5Z" fill={style.fg} fillOpacity="0.14" />
-          <path d="M9.4 16.2 14 21.5l4.6-5.3L14 18.8l-4.6-2.6Z" />
+        <g stroke="#111113" strokeWidth="1.5" strokeLinejoin="round">
+          <path d="M14 6.8 9.6 14l4.4 2.5 4.4-2.5L14 6.8Z" fill="#111113" fillOpacity="0.09" />
+          <path d="M9.8 16 14 21.2 18.2 16 14 18.4 9.8 16Z" />
         </g>
       ) : sym === "SOL" ? (
-        <g fill={style.fg}>
-          <path d="M9.5 9.2h9.5l-1.5 2H8l1.5-2Z" />
-          <path d="M8 13h9.5l1.5 2H9.5L8 13Z" />
-          <path d="M9.5 16.8h9.5l-1.5 2H8l1.5-2Z" />
+        <g fill="#111113">
+          <path d="M9.6 9.5h9l-1.3 1.8h-9l1.3-1.8Z" />
+          <path d="M8.3 13.1h9l1.3 1.8h-9l-1.3-1.8Z" />
+          <path d="M9.6 16.7h9l-1.3 1.8h-9l1.3-1.8Z" />
         </g>
       ) : sym === "XLM" ? (
-        <g stroke={style.fg} strokeWidth="1.6" strokeLinecap="round">
-          <circle cx="14" cy="14" r="4.8" />
-          <path d="M7.2 16.8 20.8 10.2M7.2 19.2 20.8 12.6" />
+        <g stroke="#111113" strokeWidth="1.5" strokeLinecap="round">
+          <circle cx="14" cy="14" r="4.4" />
+          <path d="M7.6 16.6 20.4 10.4M7.6 18.8 20.4 12.6" />
         </g>
       ) : sym === "XAU" ? (
-        <g stroke={style.fg} strokeWidth="1.6" strokeLinejoin="round">
-          <path d="M8.5 18.5 10.5 11.5h7l2 7h-11Z" fill={style.fg} fillOpacity="0.18" />
-          <path d="M11 14.5h6" strokeLinecap="round" />
+        <g stroke="#111113" strokeWidth="1.5" strokeLinejoin="round">
+          <path d="M8.8 18.2 10.6 11.8h6.8l1.8 6.4H8.8Z" fill="#111113" fillOpacity="0.1" />
+          <path d="M11.2 14.5h5.6" strokeLinecap="round" />
         </g>
       ) : (
         <text
           x="14"
-          y="17.2"
+          y="17"
           textAnchor="middle"
-          fill={style.fg}
-          fontSize={sym.length >= 4 ? "7.5" : "9"}
-          fontWeight="700"
-          fontFamily="JetBrains Mono, monospace"
+          fill="#111113"
+          fontSize={sym.length >= 4 ? "7" : "8.5"}
+          fontWeight="600"
+          fontFamily="IBM Plex Mono, monospace"
         >
           {sym.slice(0, 4)}
         </text>
