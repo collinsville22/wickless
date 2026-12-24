@@ -547,8 +547,8 @@ export async function readUserPredictionPositions(
       for (const entry of resp.entries ?? []) {
         if (!("contractData" in entry.val)) continue;
         const data = entry.val.contractData;
-        const keyNative = StellarSdk.scValToNative(data.key()) as unknown[];
-        const valNative = StellarSdk.scValToNative(data.val());
+        const keyNative = StellarSdk.scValToNative(data.key) as unknown[];
+        const valNative = StellarSdk.scValToNative(data.val);
         if (!Array.isArray(keyNative) || keyNative.length < 3) continue;
         const tag = String(keyNative[0]);
         const marketId = Number(keyNative[1]);
