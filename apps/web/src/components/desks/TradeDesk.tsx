@@ -1,14 +1,31 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, ChevronDown, Lock, Play, Plus, RefreshCw } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  ChevronDown,
+  ExternalLink,
+  Lock,
+  Play,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 import { LivePriceChart, LiveScrubReadout } from "../charts/LivePriceChart";
 import { KeyedStressReplay, WickStressChart } from "../charts/WickStressChart";
 import { AssetBadge } from "../common/AssetBadge";
 import { MorphButton } from "../ui/MorphButton";
 import { RollingNumber } from "../ui/RollingNumber";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
-import { formatSmartUsdE7, formatSmartUsdNumber, formatXlm } from "../../lib/format";
+import { SlidingTabs } from "../ui/SlidingTabs";
+import {
+  formatRelativeAge,
+  formatSmartUsdE7,
+  formatSmartUsdNumber,
+  formatXlm,
+  middleTruncate,
+} from "../../lib/format";
 import {
   BPS_DENOM,
+  bucketExposureXlm,
   clampWickPrice,
   computeBucketPnlDelta,
   computeExecFeeBps,
@@ -16,19 +33,24 @@ import {
   computeMintShares,
   computeRedeemAssets,
   computeShareNavXlm,
+  effectiveLeverageAbs,
   GAS_BUFFER_STROOPS,
 } from "../../lib/math";
 import {
+  EXPLORER_TX_BASE,
   LeverageBucket,
   OracleQuote,
   PoolConfig,
   PoolState,
   PqVaultLock,
 } from "../../lib/stellar";
+import { fetchOnChainProtocolTape, OnChainTapeItem } from "../../lib/tape";
 import { parsePositiveDecimal } from "../../lib/validators";
 
 interface TradeDeskProps {
   loading: boolean;
+  contractId: string;
+  nativeTokenId: string;
   selectedBucketId: number;
   onSelectBucket: (bucketId: number) => void;
   onOpenLibrary: () => void;
@@ -54,8 +76,16 @@ const CHART_MODE_OPTIONS = [
   { value: "wick" as const, label: "Wick Replay" },
 ];
 
+const INTEL_TABS = [
+  { id: "payoff" as const, label: "Payoff Matrix" },
+  { id: "risk" as const, label: "Pool Risk & Depth" },
+  { id: "tape" as const, label: "Live On-Chain Tape" },
+];
+
 export const TradeDesk: React.FC<TradeDeskProps> = ({
   loading,
+  contractId,
+  nativeTokenId,
   selectedBucketId,
   onSelectBucket,
   onOpenLibrary,
@@ -76,6 +106,11 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   onTryLiveTrade,
 }) => {
   const [chartMode, setChartMode] = useState<"live" | "wick">("live");
+  const [intelTab, setIntelTab] = useState<"payoff" | "risk" | "tape">("payoff");
+  const [tapeScope, setTapeScope] = useState<"market" | "all">("all");
+  const [tape, setTape] = useState<OnChainTapeItem[]>([]);
+  const [tapeLoading, setTapeLoading] = useState<boolean>(false);
+
   const [scrubReadout, setScrubReadout] = useState<LiveScrubReadout | null>(null);
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amountInput, setAmountInput] = useState<string>("50");
@@ -94,6 +129,27 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
 
   const activeQuote = activeBucket ? quotes[activeBucket.asset] : undefined;
   const userShares = activeBucket ? userBucketShares[Number(activeBucket.id)] ?? 0n : 0n;
+  const userPosValueXlm = useMemo(() => {
+    if (!activeBucket || userShares <= 0n) return 0n;
+    return computeRedeemAssets(userShares, activeBucket.total_shares, activeBucket.bucket_xlm);
+  }, [activeBucket, userShares]);
+
+  const loadTape = (force = false) => {
+    setTapeLoading(true);
+    void fetchOnChainProtocolTape(contractId, nativeTokenId, force)
+      .then((items) => setTape(items))
+      .catch(() => {})
+      .finally(() => setTapeLoading(false));
+  };
+
+  useEffect(() => {
+    if (intelTab === "tape") loadTape(false);
+  }, [intelTab, contractId, nativeTokenId]);
+
+  const filteredTape = useMemo(() => {
+    if (tapeScope === "all" || !activeBucket) return tape;
+    return tape.filter((t) => t.bucketId === Number(activeBucket.id));
+  }, [tape, tapeScope, activeBucket]);
 
   const { sharePriceXlm, pendingDeltaPct } = useMemo(() => {
     if (!activeBucket) return { sharePriceXlm: 1, pendingDeltaPct: 0 };
@@ -173,6 +229,69 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     availableBuyStroops,
     maxBuyCapXlm,
   ]);
+
+  // Unwicked + Drift Payoff Sensitivity Matrix computed via exact Soroban math
+  const payoffRows = useMemo(() => {
+    if (!activeBucket) return [];
+    const lev = Number(activeBucket.target_lev);
+    const isShort = lev < 0;
+    const moves = isShort ? [30, 18, 10, 5, -5, -10, -20] : [-30, -18, -10, -5, 5, 10, 20];
+    const baseSpotE7 = activeQuote?.median_price_e7 ?? activeBucket.last_price_e7;
+    const notionalXlm =
+      userPosValueXlm > 0n
+        ? Number(userPosValueXlm) / 1e7
+        : parsedAmount.ok && side === "buy"
+        ? parsedAmount.value
+        : 100;
+    const refStroops = BigInt(Math.max(10_000_000, Math.round(notionalXlm * 1e7)));
+    const lpDepth = poolState?.lp_xlm ?? refStroops * 20n;
+
+    return moves.map((movePct) => {
+      const targetSpotE7 = BigInt(Math.max(1, Math.round((Number(baseSpotE7) * (100 + movePct)) / 100)));
+      // 1-second flash wick (slew-clamped!)
+      const { safePrice: wickPrice } = clampWickPrice(targetSpotE7, baseSpotE7, baseSpotE7, 1n);
+      const wickDelta = computeBucketPnlDelta(
+        refStroops,
+        activeBucket.target_lev,
+        activeBucket.is_coin_margined,
+        baseSpotE7,
+        wickPrice,
+        lpDepth
+      );
+      const wickEqXlm = Number(refStroops + wickDelta) / 1e7;
+      const wickPct = ((wickEqXlm - notionalXlm) / notionalXlm) * 100;
+
+      // Gradual move (unclamped multi-step up to 1% floor)
+      const gradDelta = computeBucketPnlDelta(
+        refStroops,
+        activeBucket.target_lev,
+        activeBucket.is_coin_margined,
+        baseSpotE7,
+        targetSpotE7,
+        lpDepth
+      );
+      const gradEqXlm = Number(refStroops + gradDelta) / 1e7;
+
+      // Classic 5x Perp (liquidated at >=80% margin loss)
+      const classicLev = isShort ? -5 : 5;
+      const classicRawPct = classicLev * movePct;
+      const classicLiq = classicRawPct <= -80;
+      const classicEqXlm = classicLiq ? 0 : Math.max(0, notionalXlm * (1 + classicRawPct / 100));
+      const edgeXlm = wickEqXlm - classicEqXlm;
+
+      return {
+        movePct,
+        targetUsd: Number(targetSpotE7) / 1e7,
+        wickEqXlm,
+        wickPct,
+        gradEqXlm,
+        classicLiq,
+        classicEqXlm,
+        edgeXlm,
+        notionalXlm,
+      };
+    });
+  }, [activeBucket, activeQuote, userPosValueXlm, parsedAmount, side, poolState]);
 
   const applyPreset = (pct: number) => {
     setAmountTouched(false);
@@ -265,172 +384,429 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     );
   }
 
+  const activeBucketExp = activeBucket
+    ? bucketExposureXlm(activeBucket.bucket_xlm, activeBucket.target_lev, activeBucket.is_coin_margined)
+    : 0n;
+  const effDepth =
+    poolState && poolState.ema_depth_xlm > 0n && poolState.ema_depth_xlm < poolState.lp_xlm
+      ? poolState.ema_depth_xlm
+      : poolState?.lp_xlm ?? 0n;
+  const capXlm = (effDepth * 8000n) / 10000n;
+  const bucketCapSharePct = capXlm > 0n ? Number((activeBucketExp * 1000n) / capXlm) / 10 : 0;
+
   return (
     <div className="workbench">
-      {/* Left 65% Visual Stage (Stage-on-Ground: 2 crisp rows above SVG!) */}
+      {/* Left 65% Visual Stage */}
       <div className="stage">
         {activeBucket && (
-          <section className="stage-section" aria-label={`${activeBucket.name} overview and chart`}>
-            {/* Row 1: Unified Market Header (Hero Picker + Sibling Switches + Split-Decimal Rolling NAV) */}
-            <div className="market-hero-head">
-              <div>
-                <div className="row-inline" style={{ gap: "8px" }}>
-                  <button
-                    type="button"
-                    className="market-picker-btn interactive"
-                    onClick={onOpenLibrary}
-                    title="Switch or launch from 20 oracle-verified assets (Press /)"
-                  >
-                    <AssetBadge symbol={activeBucket.asset} size={28} />
-                    <h1 className="verdict-title">
-                      <span>{activeBucket.name}</span>
-                    </h1>
-                    <span
-                      className={`tag ${Number(activeBucket.target_lev) < 0 ? "tag-short" : "tag-long"}`}
+          <>
+            <section className="stage-section" aria-label={`${activeBucket.name} overview and chart`}>
+              <div className="market-hero-head">
+                <div>
+                  <div className="row-inline" style={{ gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="market-picker-btn interactive"
+                      onClick={onOpenLibrary}
+                      title="Switch or launch from 20 oracle-verified assets (Press /)"
                     >
-                      {Number(activeBucket.target_lev) > 0
-                        ? `+${activeBucket.target_lev}x`
-                        : `${activeBucket.target_lev}x`}
-                    </span>
-                    <ChevronDown size={15} style={{ color: "var(--icon)" }} aria-hidden="true" />
-                  </button>
+                      <AssetBadge symbol={activeBucket.asset} size={28} />
+                      <h1 className="verdict-title">
+                        <span>{activeBucket.name}</span>
+                      </h1>
+                      <span
+                        className={`tag ${Number(activeBucket.target_lev) < 0 ? "tag-short" : "tag-long"}`}
+                      >
+                        {Number(activeBucket.target_lev) > 0
+                          ? `+${activeBucket.target_lev}x`
+                          : `${activeBucket.target_lev}x`}
+                      </span>
+                      <ChevronDown size={15} style={{ color: "var(--icon)" }} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="sibling-strip" role="group" aria-label="Quick switch live tokens">
+                    {buckets.map((b) => {
+                      const id = Number(b.id);
+                      const owned = userBucketShares[id] ?? 0n;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className="sibling-pill interactive"
+                          aria-pressed={Number(activeBucket.id) === id}
+                          onClick={() => {
+                            onSelectBucket(id);
+                            setAmountTouched(false);
+                            setScrubReadout(null);
+                          }}
+                        >
+                          <span>{b.name}</span>
+                          {owned > 0n && <span className="status-dot live" aria-label="Held position" />}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="sibling-pill interactive"
+                      onClick={onOpenLibrary}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      <span>Launch</span>
+                      <span className="kbd">/</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Quiet inline sibling token switches + subtle Launch trigger */}
-                <div className="sibling-strip" role="group" aria-label="Quick switch live tokens">
-                  {buckets.map((b) => {
-                    const id = Number(b.id);
-                    const owned = userBucketShares[id] ?? 0n;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        className="sibling-pill interactive"
-                        aria-pressed={Number(activeBucket.id) === id}
-                        onClick={() => {
-                          onSelectBucket(id);
-                          setAmountTouched(false);
-                          setScrubReadout(null);
-                        }}
-                      >
-                        <span>{b.name}</span>
-                        {owned > 0n && <span className="status-dot live" aria-label="Held position" />}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className="sibling-pill interactive"
-                    onClick={onOpenLibrary}
+                <div className="kpi-stack">
+                  <p className="kpi-value">
+                    {scrubReadout && chartMode === "live" ? (
+                      <RollingNumber value={formatSmartUsdNumber(scrubReadout.priceUsd)} />
+                    ) : (
+                      <RollingNumber value={sharePriceXlm.toFixed(4)} unit="XLM / sh" />
+                    )}
+                  </p>
+                  <div
+                    className="verdict-sub mono"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "flex-end",
+                      gap: "8px",
+                      flexWrap: "wrap",
+                    }}
                   >
-                    <Plus size={12} aria-hidden="true" />
-                    <span>Launch</span>
-                    <span className="kbd">/</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Hero Readout: Headline IS the Scrub Readout (Benji chart-scrub pattern!) */}
-              <div className="kpi-stack">
-                <p className="kpi-value">
-                  {scrubReadout && chartMode === "live" ? (
-                    <RollingNumber value={formatSmartUsdNumber(scrubReadout.priceUsd)} />
-                  ) : (
-                    <RollingNumber value={sharePriceXlm.toFixed(4)} unit="XLM / sh" />
-                  )}
-                </p>
-                <div className="verdict-sub mono" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
-                  {scrubReadout && chartMode === "live" ? (
-                    <span>
-                      {scrubReadout.timeLabel} ·{" "}
-                      <span className={scrubReadout.deltaPct >= 0 ? "text-long" : "text-short"}>
-                        {scrubReadout.deltaPct >= 0 ? "+" : ""}
-                        {scrubReadout.deltaPct.toFixed(2)}%
-                      </span>
-                      {scrubReadout.emaUsd !== null
-                        ? ` · EMA ${formatSmartUsdNumber(scrubReadout.emaUsd)}`
-                        : ""}
-                    </span>
-                  ) : (
-                    <>
+                    {scrubReadout && chartMode === "live" ? (
                       <span>
-                        {activeBucket.asset}{" "}
-                        {activeQuote ? formatSmartUsdE7(activeQuote.median_price_e7) : "—"} · EMA{" "}
-                        {formatSmartUsdE7(activeBucket.ema_price_e7)}
-                      </span>
-                      <button
-                        type="button"
-                        className="tray-link-btn interactive"
-                        disabled={Boolean(busy)}
-                        onClick={() => onSyncToken(Number(activeBucket.id))}
-                        title="Permissionlessly sync bucket NAV and 300s EMA on-chain"
-                      >
-                        <RefreshCw
-                          size={11}
-                          className={busy === "Sync Token NAV" ? "spin" : ""}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {busy === "Sync Token NAV"
-                            ? "Syncing"
-                            : Math.abs(pendingDeltaPct) >= 0.05
-                            ? `Sync (${pendingDeltaPct > 0 ? "+" : ""}${pendingDeltaPct.toFixed(2)}%)`
-                            : "Sync"}
+                        {scrubReadout.timeLabel} ·{" "}
+                        <span className={scrubReadout.deltaPct >= 0 ? "text-long" : "text-short"}>
+                          {scrubReadout.deltaPct >= 0 ? "+" : ""}
+                          {scrubReadout.deltaPct.toFixed(2)}%
                         </span>
-                      </button>
-                    </>
-                  )}
+                        {scrubReadout.emaUsd !== null
+                          ? ` · EMA ${formatSmartUsdNumber(scrubReadout.emaUsd)}`
+                          : ""}
+                      </span>
+                    ) : (
+                      <>
+                        <span>
+                          {activeBucket.asset}{" "}
+                          {activeQuote ? formatSmartUsdE7(activeQuote.median_price_e7) : "—"} · EMA{" "}
+                          {formatSmartUsdE7(activeBucket.ema_price_e7)}
+                        </span>
+                        <button
+                          type="button"
+                          className="tray-link-btn interactive"
+                          disabled={Boolean(busy)}
+                          onClick={() => onSyncToken(Number(activeBucket.id))}
+                          title="Permissionlessly sync bucket NAV and 300s EMA on-chain"
+                        >
+                          <RefreshCw
+                            size={11}
+                            className={busy === "Sync Token NAV" ? "spin" : ""}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {busy === "Sync Token NAV"
+                              ? "Syncing"
+                              : Math.abs(pendingDeltaPct) >= 0.05
+                              ? `Sync (${pendingDeltaPct > 0 ? "+" : ""}${pendingDeltaPct.toFixed(2)}%)`
+                              : "Sync"}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Row 2 + SVG Canvas */}
-            {chartMode === "live" ? (
-              <LivePriceChart
-                asset={activeBucket.asset}
-                poolConfig={poolConfig}
-                chartModeControl={chartModeControl}
-                onScrubChange={setScrubReadout}
-              />
-            ) : (
-              <WickStressChart
-                asset={activeBucket.asset}
-                spotPriceE7={activeQuote?.median_price_e7 ?? activeBucket.last_price_e7}
-                targetLev={Number(activeBucket.target_lev)}
-                isCoinMargined={activeBucket.is_coin_margined}
-                chartModeControl={chartModeControl}
-                stressReplay={stressReplay}
-                busy={busy === "Stress Replay"}
-                onVerifyOnChain={(crashBps) => onRunStress(activeBucket.asset, crashBps)}
-              />
+              {chartMode === "live" ? (
+                <LivePriceChart
+                  asset={activeBucket.asset}
+                  poolConfig={poolConfig}
+                  chartModeControl={chartModeControl}
+                  onScrubChange={setScrubReadout}
+                />
+              ) : (
+                <WickStressChart
+                  asset={activeBucket.asset}
+                  spotPriceE7={activeQuote?.median_price_e7 ?? activeBucket.last_price_e7}
+                  targetLev={Number(activeBucket.target_lev)}
+                  isCoinMargined={activeBucket.is_coin_margined}
+                  chartModeControl={chartModeControl}
+                  stressReplay={stressReplay}
+                  busy={busy === "Stress Replay"}
+                  onVerifyOnChain={(crashBps) => onRunStress(activeBucket.asset, crashBps)}
+                />
+              )}
+
+              <div className="ledger-grid" style={{ marginTop: "18px" }}>
+                <div>
+                  <div className="ledger-cell-label">Bucket Backing</div>
+                  <div className="ledger-cell-val mono">{formatXlm(activeBucket.bucket_xlm)} XLM</div>
+                </div>
+                <div>
+                  <div className="ledger-cell-label">Pool Cap Share</div>
+                  <div className="ledger-cell-val mono">{bucketCapSharePct.toFixed(1)}% of 80% cap</div>
+                </div>
+                <div>
+                  <div className="ledger-cell-label">Rebalances / Fees</div>
+                  <div className="ledger-cell-val mono">
+                    {activeBucket.rebalance_count} · {formatXlm(activeBucket.cumulative_fees_xlm, 2)} XLM
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Conditional Active Position Strip (Drift / Hyperliquid / Ocelot 1-Click Partial Close) */}
+            {userShares > 0n && (
+              <div className="pos-strip tray-enter" role="region" aria-label={`Your ${activeBucket.name} position`}>
+                <div className="pos-strip__metrics mono">
+                  <div>
+                    <div className="ledger-cell-label">Your {activeBucket.name}</div>
+                    <div style={{ fontWeight: 560, fontSize: "14px", marginTop: "2px" }}>
+                      {formatXlm(userPosValueXlm, 2)} XLM{" "}
+                      <span style={{ color: "var(--ink-muted)", fontSize: "12px" }}>
+                        ({formatXlm(userShares, 2)} sh)
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="ledger-cell-label">Liquidation</div>
+                    <div className="text-long" style={{ fontWeight: 560, fontSize: "13px", marginTop: "2px" }}>
+                      NONE
+                    </div>
+                  </div>
+                </div>
+
+                <div className="row-inline" style={{ gap: "6px" }}>
+                  {pqLock?.locked && (
+                    <span title="PQ Vault armed — partial close auto-signs ML-DSA-65">
+                      <Lock size={12} className="text-pq" aria-hidden="true" />
+                    </span>
+                  )}
+                  {([25, 50, 100] as const).map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className="btn btn-sm interactive mono"
+                      disabled={Boolean(busy)}
+                      onClick={() => {
+                        const sh = pct === 100 ? userShares : (userShares * BigInt(pct)) / 100n;
+                        if (sh > 0n) onSellToken(Number(activeBucket.id), sh);
+                      }}
+                    >
+                      Close {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
-            {/* Clean 3-Column Hairline Ledger (Zero duplicate liquidation row) */}
-            <div className="ledger-grid" style={{ marginTop: "18px" }}>
-              <div>
-                <div className="ledger-cell-label">Bucket Backing</div>
-                <div className="ledger-cell-val mono">{formatXlm(activeBucket.bucket_xlm)} XLM</div>
+            {/* Below-the-Fold 3-Tab Intelligence Dock */}
+            <section className="stage-section" aria-label="Market payoff matrix, pool risk, and live tape">
+              <div className="row-between" style={{ marginBottom: "14px", alignItems: "flex-end" }}>
+                <SlidingTabs
+                  items={INTEL_TABS}
+                  value={intelTab}
+                  onChange={setIntelTab}
+                  ariaLabel="Market intelligence views"
+                  variant="underline"
+                />
+                {intelTab === "tape" && (
+                  <div className="row-inline" style={{ gap: "6px" }}>
+                    <SlidingSegmented
+                      options={[
+                        { value: "market" as const, label: activeBucket.name },
+                        { value: "all" as const, label: "All Protocol" },
+                      ]}
+                      value={tapeScope}
+                      onChange={setTapeScope}
+                      ariaLabel="On-chain tape scope"
+                      size="sm"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost interactive"
+                      aria-label="Refresh on-chain tape"
+                      onClick={() => loadTape(true)}
+                    >
+                      <RefreshCw size={12} className={tapeLoading ? "spin" : ""} aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
               </div>
-              <div>
-                <div className="ledger-cell-label">Your Position</div>
-                <div className="ledger-cell-val mono">
-                  {formatXlm(userShares, 2)} sh
-                  {userShares > 0n
-                    ? ` · ${formatXlm(
-                        computeRedeemAssets(userShares, activeBucket.total_shares, activeBucket.bucket_xlm),
-                        1
-                      )} XLM`
-                    : ""}
+
+              {intelTab === "payoff" && (
+                <div>
+                  <div className="data-table-wrap">
+                    <table className="data-table mono">
+                      <thead>
+                        <tr>
+                          <th>{activeBucket.asset} Move</th>
+                          <th className="num">WICKLESS (1s Wick)</th>
+                          <th className="num">Gradual</th>
+                          <th className="num">Classic 5x Perp</th>
+                          <th className="num">Edge</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payoffRows.map((row) => (
+                          <tr key={row.movePct}>
+                            <td>
+                              <strong>
+                                {row.movePct > 0 ? `+${row.movePct}%` : `${row.movePct}%`}
+                              </strong>{" "}
+                              <span style={{ color: "var(--ink-muted)", fontSize: "11.5px" }}>
+                                ({formatSmartUsdNumber(row.targetUsd, true)})
+                              </span>
+                            </td>
+                            <td className="num text-long">
+                              {row.wickEqXlm.toFixed(1)} XLM
+                            </td>
+                            <td className="num">{row.gradEqXlm.toFixed(1)} XLM</td>
+                            <td className="num">
+                              {row.classicLiq ? (
+                                <span className="tag tag-short">Liquidated</span>
+                              ) : (
+                                `${row.classicEqXlm.toFixed(1)} XLM`
+                              )}
+                            </td>
+                            <td className={`num ${row.edgeXlm > 0 ? "text-long" : ""}`}>
+                              {row.edgeXlm > 0 ? `+${row.edgeXlm.toFixed(1)} XLM` : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="prose-note mono" style={{ marginTop: "10px", fontSize: "11.5px" }}>
+                    Modeled on {payoffRows[0]?.notionalXlm.toFixed(0) ?? "100"} XLM · Exact Soroban 500 bps/s slew clamp &amp; 1% residual floor.
+                  </p>
                 </div>
-              </div>
-              <div>
-                <div className="ledger-cell-label">Rebalances / Fees</div>
-                <div className="ledger-cell-val mono">
-                  {activeBucket.rebalance_count} · {formatXlm(activeBucket.cumulative_fees_xlm, 2)} XLM
+              )}
+
+              {intelTab === "risk" && (
+                <div className="kv-list">
+                  <div className="kv-row">
+                    <span className="kv-label">Bucket Exposure / Share of 80% Cap</span>
+                    <span className="kv-val mono">
+                      {formatXlm(activeBucketExp, 1)} XLM ({bucketCapSharePct.toFixed(1)}%)
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Effective Pool Leverage</span>
+                    <span className="kv-val mono">
+                      {effectiveLeverageAbs(activeBucket.target_lev, activeBucket.is_coin_margined).toString()}x
+                      {activeBucket.is_coin_margined ? " (Coin-margined XLM)" : " (USD-quoted)"}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Max Single Buy Order Now</span>
+                    <span className="kv-val mono">
+                      {maxBuyCapXlm !== null ? `${formatXlm(maxBuyCapXlm, 1)} XLM` : "—"}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Live Oracle Spread / Freshness</span>
+                    <span className="kv-val mono">
+                      {activeQuote
+                        ? `${activeQuote.sources_used} feeds · ${activeQuote.spread_bps.toString()} bps · ${formatRelativeAge(
+                            Number(activeQuote.latest_ts),
+                            nowSec
+                          )}`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span className="kv-label">Circuit Breakers</span>
+                    <span className="kv-val mono">500 bps/s slew · 300s EMA · 8% / 10m pause</span>
+                  </div>
                 </div>
-              </div>
-            </div>
-          </section>
+              )}
+
+              {intelTab === "tape" && (
+                <div>
+                  {tapeLoading && filteredTape.length === 0 ? (
+                    <div className="skeleton" style={{ height: "120px", width: "100%" }} />
+                  ) : filteredTape.length === 0 ? (
+                    <p className="prose-note" style={{ padding: "12px 0" }}>
+                      No recent transfers indexed for {activeBucket.name} yet. Switch to <strong>All Protocol</strong> or place a trade to see it live.
+                    </p>
+                  ) : (
+                    <div className="data-table-wrap">
+                      <table className="data-table mono">
+                        <thead>
+                          <tr>
+                            <th>Time</th>
+                            <th>Action</th>
+                            <th className="num">Size</th>
+                            <th>Trader</th>
+                            <th className="num">Proof</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredTape.map((item) => {
+                            const bName =
+                              item.bucketId !== undefined
+                                ? buckets.find((b) => Number(b.id) === item.bucketId)?.name ??
+                                  `#${item.bucketId}`
+                                : "";
+                            return (
+                              <tr key={item.txHash}>
+                                <td style={{ color: "var(--ink-muted)" }}>
+                                  {formatRelativeAge(item.tsSec, nowSec)}
+                                </td>
+                                <td>
+                                  <span
+                                    className={`tag ${
+                                      item.method === "buy_token" || item.method === "claim_prediction"
+                                        ? "tag-long"
+                                        : item.method === "sell_token"
+                                        ? "tag-short"
+                                        : item.muxId !== undefined
+                                        ? "tag-pq"
+                                        : "tag-neutral"
+                                    }`}
+                                  >
+                                    {item.method === "buy_token"
+                                      ? `BUY ${bName}`
+                                      : item.method === "sell_token"
+                                      ? `SELL ${bName}`
+                                      : item.method === "deposit_lp_muxed"
+                                      ? `LP MUX #${item.muxId?.toString() ?? ""}`
+                                      : item.method === "bet_prediction"
+                                      ? `BET #${item.marketId ?? ""}`
+                                      : item.method.replace(/_/g, " ").toUpperCase()}
+                                  </span>
+                                </td>
+                                <td className="num">{formatXlm(item.amountStroops, 2)} XLM</td>
+                                <td style={{ color: "var(--ink-secondary)" }}>
+                                  {item.actor ? middleTruncate(item.actor, 5, 4) : "—"}
+                                </td>
+                                <td className="num">
+                                  <a
+                                    href={`${EXPLORER_TX_BASE}${item.txHash}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="link-inline"
+                                    style={{ fontSize: "11.5px" }}
+                                  >
+                                    {item.txHash.slice(0, 8)}…
+                                    <ExternalLink size={11} aria-hidden="true" />
+                                  </a>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </>
         )}
       </div>
 

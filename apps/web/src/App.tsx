@@ -40,6 +40,7 @@ import {
 import { parseMuxId } from "./lib/validators";
 
 const CONTRACT_ID = deployment.contractId;
+const NATIVE_TOKEN_ID = deployment.nativeToken;
 const ACTIVITY_STORAGE_KEY = `wickless_activity_v2:${CONTRACT_ID}`;
 
 function loadSavedActivity(): ActivityEntry[] {
@@ -54,7 +55,7 @@ function loadSavedActivity(): ActivityEntry[] {
 }
 
 export default function App() {
-  const [tab, setTab] = useUrlTab();
+  const { tab, marketId, setTab, setMarketId } = useUrlTab();
   const [wallet, setWallet] = useState<WalletSession | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptNotice | null>(null);
@@ -62,7 +63,6 @@ export default function App() {
   const [muxIdStr, setMuxIdStr] = useState<string>("42");
 
   const [selectedBucketId, setSelectedBucketId] = useState<number>(0);
-  const [selectedMarketId, setSelectedMarketId] = useState<number>(0);
   const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
   const [activityOpen, setActivityOpen] = useState<boolean>(false);
   const [activity, setActivity] = useState<ActivityEntry[]>(loadSavedActivity);
@@ -802,6 +802,8 @@ export default function App() {
           {tab === "trade" && (
             <TradeDesk
               loading={status === "loading"}
+              contractId={CONTRACT_ID}
+              nativeTokenId={NATIVE_TOKEN_ID}
               selectedBucketId={selectedBucketId}
               onSelectBucket={setSelectedBucketId}
               onOpenLibrary={() => setLibraryOpen(true)}
@@ -826,8 +828,10 @@ export default function App() {
           {tab === "predict" && (
             <PredictDesk
               loading={status === "loading"}
-              selectedMarketId={selectedMarketId}
-              onSelectMarket={setSelectedMarketId}
+              contractId={CONTRACT_ID}
+              nativeTokenId={NATIVE_TOKEN_ID}
+              activeMarketId={marketId}
+              onOpenMarket={setMarketId}
               predictions={data.predictions}
               userPredictionPositions={data.userPredictionPositions}
               quotes={data.quotes}

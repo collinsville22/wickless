@@ -1,0 +1,35 @@
+name: Seed Live Testnet Proof Transactions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  seed-testnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Stellar & ML-DSA-65 SDKs
+        run: |
+          npm --prefix apps/web install
+          ln -s "$PWD/apps/web/node_modules" "$PWD/node_modules"
+      - name: Run Multi-Wallet Live Testnet Proof Seeder
+        run: node scripts/seed-testnet-proof.mjs
+      - name: Independently Verify Every Recorded Testnet Transaction
+        run: node scripts/verify-testnet.mjs
+      - name: Commit & Push Updated deployments/testnet.json
+        run: |
+          git config user.name "collinsville22"
+          git config user.email "chiagoziemc7@gmail.com"
+          git add deployments/testnet.json
+          if git diff --cached --quiet; then
+            echo "No changes to deployments/testnet.json"
+          else
+            git commit -m "proof: seed 40+ live multi-wallet Stellar Testnet transactions"
+            git push origin HEAD:main
+          fi
