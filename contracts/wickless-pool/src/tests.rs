@@ -9,13 +9,6 @@ use soroban_sdk::{
 use crate::types::{Error, OracleEndpoints, PredictionKind, PRICE_SCALE};
 use crate::{WicklessPool, WicklessPoolClient};
 
-struct TestFixture<'a> {
-    env: Env,
-    admin: Address,
-    token_id: Address,
-    pool: WicklessPoolClient<'a>,
-}
-
 fn setup<'a>() -> (Env, Address, Address, Address) {
     let env = Env::default();
     env.mock_all_auths();
@@ -33,8 +26,8 @@ fn setup<'a>() -> (Env, Address, Address, Address) {
         reflector_cex: dummy_oracle.clone(),
         reflector_pulse: dummy_oracle.clone(),
         reflector_fx: dummy_oracle.clone(),
-        redstone_multi: dummy_oracle.clone(),
-        chainlink_proxy: dummy_oracle,
+        redstone_btc: dummy_oracle.clone(),
+        redstone_eth: dummy_oracle,
         use_live_oracles: false,
     };
 

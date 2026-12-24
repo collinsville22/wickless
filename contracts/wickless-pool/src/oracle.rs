@@ -1,9 +1,9 @@
-use soroban_sdk::{contractclient, contracttype, Address, Env, Symbol, Vec};
+use soroban_sdk::{contractclient, contracttype, Address, Env, Symbol, Vec, U256};
 
 use crate::math::compute_median_and_spread;
-use crate::types::{DataKey, Error, OracleQuote, PoolConfig, PRICE_SCALE};
+use crate::types::{DataKey, Error, OracleQuote, PoolConfig};
 
-/// Standard SEP-40 Oracle Asset enum (used by Reflector CEX, Pulse, and FX contracts on Testnet/Mainnet).
+/// Standard SEP-40 Oracle Asset enum (Reflector CEX, Pulse, and FX on Testnet/Mainnet).
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Sep40Asset {
@@ -19,10 +19,19 @@ pub struct Sep40PriceData {
     pub timestamp: u64,
 }
 
+#[allow(dead_code)]
 #[contractclient(name = "Sep40OracleClient")]
 pub trait Sep40Oracle {
     fn decimals(env: Env) -> u32;
     fn lastprice(env: Env, asset: Sep40Asset) -> Option<Sep40PriceData>;
+}
+
+/// Verified RedStone single-feed ABI on Stellar Testnet (BTC / ETH feeds).
+#[allow(dead_code)]
+#[contractclient(name = "RedStoneFeedClient")]
+pub trait RedStoneFeed {
+    fn decimals(env: Env) -> u64;
+    fn read_price_and_timestamp(env: Env) -> (U256, u64);
 }
 
 fn normalize_to_e7(price: i128, decimals: u32) -> i128 {
@@ -43,6 +52,25 @@ fn normalize_to_e7(price: i128, decimals: u32) -> i128 {
         let shift = 7 - decimals;
         price.saturating_mul(10i128.saturating_pow(shift))
     }
+}
+
+fn u256_to_i128(val: &U256) -> Option<i128> {
+    let bytes = val.to_be_bytes();
+    // Upper 16 bytes must be 0 so value fits cleanly in u128/i128
+    for i in 0..16u32 {
+        if bytes.get(i).unwrap_or(1) != 0 {
+            return None;
+        }
+    }
+    let mut low = [0u8; 16];
+    for i in 0..16usize {
+        low[i] = bytes.get((16 + i) as u32).unwrap_or(0);
+    }
+    let u = u128::from_be_bytes(low);
+    if u > i128::MAX as u128 {
+        return None;
+    }
+    Some(u as i128)
 }
 
 fn try_read_sep40(
@@ -66,6 +94,35 @@ fn try_read_sep40(
         return None;
     }
     Some((p_e7, data.timestamp))
+}
+
+fn try_read_redstone(
+    env: &Env,
+    feed_id: &Address,
+    now: u64,
+    max_stale_sec: u64,
+) -> Option<(i128, u64)> {
+    let client = RedStoneFeedClient::new(env, feed_id);
+    let dec = client.try_decimals().ok()?.ok()? as u32;
+    let (raw_price, raw_ts) = client.try_read_price_and_timestamp().ok()?.ok()?;
+    let price_i128 = u256_to_i128(&raw_price)?;
+    if price_i128 <= 0 {
+        return None;
+    }
+    // RedStone timestamps are in milliseconds (> 1e12); normalize to seconds
+    let ts_sec = if raw_ts > 1_000_000_000_000 {
+        raw_ts / 1_000
+    } else {
+        raw_ts
+    };
+    if now > ts_sec && now.saturating_sub(ts_sec) > max_stale_sec {
+        return None;
+    }
+    let p_e7 = normalize_to_e7(price_i128, dec);
+    if p_e7 <= 0 {
+        return None;
+    }
+    Some((p_e7, ts_sec))
 }
 
 /// Read live multi-oracle median price normalized to 1e7 USD scale.
@@ -114,22 +171,25 @@ pub fn fetch_guarded_price(
         }
     }
 
-    // Source 2: Reflector Stellar DEX Pulse (native XLM SAC or symbol)
-    let pulse_asset = if *asset == Symbol::new(env, "XLM") {
-        Sep40Asset::Stellar(config.token.clone())
-    } else {
-        sep_other.clone()
-    };
-    if let Some((p, ts)) = try_read_sep40(
-        env,
-        &config.oracles.reflector_pulse,
-        &pulse_asset,
-        now,
-        config.max_stale_sec,
-    ) {
-        prices.push_back(p);
-        if ts > latest_ts {
-            latest_ts = ts;
+    // Source 2: RedStone Independent Feed (BTC & ETH live on Testnet; wider heartbeat tolerance)
+    let redstone_stale = config.max_stale_sec.max(14_400);
+    if *asset == Symbol::new(env, "BTC") {
+        if let Some((p, ts)) =
+            try_read_redstone(env, &config.oracles.redstone_btc, now, redstone_stale)
+        {
+            prices.push_back(p);
+            if ts > latest_ts {
+                latest_ts = ts;
+            }
+        }
+    } else if *asset == Symbol::new(env, "ETH") {
+        if let Some((p, ts)) =
+            try_read_redstone(env, &config.oracles.redstone_eth, now, redstone_stale)
+        {
+            prices.push_back(p);
+            if ts > latest_ts {
+                latest_ts = ts;
+            }
         }
     }
 
@@ -146,9 +206,6 @@ pub fn fetch_guarded_price(
             latest_ts = ts;
         }
     }
-
-    // Note: RedStone & Chainlink adapters will be wired in immediately after Day-1 live CLI probe confirms exact method signatures.
-    let _ = PRICE_SCALE;
 
     if prices.is_empty() {
         return Err(Error::OracleUnavailable);

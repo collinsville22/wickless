@@ -69,8 +69,8 @@ pub struct OracleEndpoints {
     pub reflector_cex: Address,
     pub reflector_pulse: Address,
     pub reflector_fx: Address,
-    pub redstone_multi: Address,
-    pub chainlink_proxy: Address,
+    pub redstone_btc: Address,
+    pub redstone_eth: Address,
     pub use_live_oracles: bool,
 }
 
