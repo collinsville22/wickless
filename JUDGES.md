@@ -11,7 +11,7 @@ This runs:
 - **Live Stellar Testnet verifier (`node scripts/verify-testnet.mjs`):** confirms Protocol `>= 30`, live deployed Contract ID, live `check_conservation() === true`, live multi-oracle BTC quote, `>100`-day instance TTL, and `SUCCESS` on every canonical transaction hash in `deployments/testnet.json` (with automatic Horizon fallback past RPC's 24h retention window).
 
 ## 2. Live Web App Walkthrough (2 Minutes, Zero Wallet Needed)
-Open the live GitHub Pages app: [`https://collinsville22.github.io/wickless/`](https://collinsville22.github.io/wickless/)
+Open the live app on **Vercel**: [`https://wickless-virid.vercel.app`](https://wickless-virid.vercel.app) *(mirror: [`https://collinsville22.github.io/wickless/`](https://collinsville22.github.io/wickless/) · live demo video: [`https://youtu.be/nPquHKLUJxI`](https://youtu.be/nPquHKLUJxI))*
 
 1. **Trade Tab — Click `1-Click Live Trade` (bottom of right ticket):**
    - Auto-funds a fresh browser Demo Wallet via official Stellar Testnet Friendbot (or connect Freighter via top-right `Connect`).
