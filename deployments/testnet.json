@@ -17,26 +17,38 @@
   },
   "liveQuotes": {
     "BTC": {
-      "latest_ts": 1798082700,
-      "median_price_e7": "470561734753",
+      "latest_ts": 1798091100,
+      "median_price_e7": "473767420626",
       "sources_used": 2,
-      "spread_bps": "5"
+      "spread_bps": "24"
     },
     "ETH": {
-      "latest_ts": 1798082700,
-      "median_price_e7": "15317995180",
+      "latest_ts": 1798091100,
+      "median_price_e7": "15361375449",
       "sources_used": 2,
-      "spread_bps": "40"
+      "spread_bps": "17"
     },
     "XLM": {
-      "latest_ts": 1798082700,
-      "median_price_e7": "1142470",
+      "latest_ts": 1798091100,
+      "median_price_e7": "1151216",
+      "sources_used": 1,
+      "spread_bps": "0"
+    },
+    "SOL": {
+      "latest_ts": 1798091100,
+      "median_price_e7": "593496734",
+      "sources_used": 1,
+      "spread_bps": "0"
+    },
+    "XAU": {
+      "latest_ts": 1798091100,
+      "median_price_e7": "35706629642",
       "sources_used": 1,
       "spread_bps": "0"
     },
     "EUR": {
-      "latest_ts": 1798082700,
-      "median_price_e7": "10684374",
+      "latest_ts": 1798091100,
+      "median_price_e7": "10684517",
       "sources_used": 1,
       "spread_bps": "0"
     }
@@ -54,6 +66,72 @@
     "create_pred_event": "d666d9ab0389d2e92ff06e95132b6705db57f0edd44dd5c4e4b93241e686d17c",
     "bet_prediction": "9b36dce6d3837c688e3b185c182592f0adfd291b799d8dfe2c7045ac235f91c1",
     "enable_pq_vault": "336bfbf675a90425d371c970db5dad41a54671ed01134bf935b31cdccefdb783",
-    "unlock_pq_vault_mldsa65": "91c8f0603886454b19897635d2a436749710bfd01ab6f7b39745413edc6d33e3"
+    "unlock_pq_vault_mldsa65": "91c8f0603886454b19897635d2a436749710bfd01ab6f7b39745413edc6d33e3",
+    "seed_deposit_lp_inst": "cdb804bf1569feb2672a1c0357e73ed8417dd9b977354af882ccdbc2879bdc81",
+    "seed_deposit_lp_mux42": "ff0b67d13631226f066d0f87d4128a557b1affdc9633a9580182212a2d76027a",
+    "seed_deposit_lp_mux101": "013db1b2d669f2b198da660199a93571fa38544a2a82e707072e5c65583d2a24",
+    "seed_deposit_lp_mux777": "064f358c5ed57cb6634d6b1295231c0f42b214bdd0b43054bf98b976fd6e0bf4",
+    "seed_launch_eth3l": "ab202d6acd0831894a7abfa5f84ef3ae09cbd8f817c4bbab35b66f37101581cf",
+    "seed_launch_sol3l": "2af162d291bcf88af8317d371258871fa3fae36850e11deef0299db95b32dc3a",
+    "seed_launch_xau3l": "3d34a4ec3f31646ee8bf8b72db5a52bb5eaf3389431c802b50760fa4ed5cd942",
+    "seed_launch_eur3l": "2117e77d24910ed0ceaf8f6bd7adcd5d4fe48621cc36c548295164efcc700cd4",
+    "seed_launch_eth2s": "9d9cf5092df602b6b57cf48f881c1f3ef39c5048f1f8ab14674904ed9da5d34b",
+    "seed_buy_btc3l_a": "ca320d2b3181cb70e17b6765392fc8cad4b121f7db6473f7afd9e38b58a14d2b",
+    "seed_buy_btc2s_b": "b7b8b87baf3875feafc4879b707dc73f3a580653d994fa25a11da3c8a10b2e0d",
+    "seed_buy_xlm3l_a": "2d03ff20165aecc645198f169ea01fe1149cf84e501e396334e6b9f5a3e0ac2b",
+    "seed_buy_eth3l_a": "3945ae785c73044edd2ab5ecf2f428497a14a283797767cf43fbd04943086f7f",
+    "seed_buy_eth2s_b": "960f6221d95dd049caa57db24d8ff810195977e62faf571a7261e06323eb3362",
+    "seed_buy_sol3l_a": "659ca898f5894448b67475fcc1269f70d9c1df0f2b8cf8604b047eaec1c9167e",
+    "seed_buy_xau3l_b": "ae11a3e58e86eb7e24e31036edcff71098f9e2e20b361ef508740f5fb4a2e6c1",
+    "seed_buy_eur3l_b": "7d1f051f7389dc103932065adf9db8efe193a039bd27fadf9937776271139f37",
+    "seed_sync_btc3l": "ae0c713ddda0bff75808da9dc7245fffafdbc6757e5addfb51bcaf3246a869df",
+    "seed_sync_eth3l": "009a324087fd8c81fec80f175c881ceeef6a18c530305094fc2eedbafef970c0",
+    "seed_sell_btc3l_partial": "06f9192e0871c44737f52b2bce763590ed102ab47967b68ad9ae40b1be21245c",
+    "seed_pq_enable_trader_b": "aeeae2257a50a208e18158a591598256a7cc365f7e42a425e52bd5a45ed743bf",
+    "seed_pq_signed_sell_xau3l": "364d9cf73764a48b1a27fe0c33dc6ffc1406713dc3756fe41c08feb4f791085e",
+    "seed_pq_unlock_trader_b": "c07c19973be15e518fe4bda3fefdf23703f8b365abc00b5db2b7dab8dfd7e8af",
+    "seed_counterbet_m0_b": "18d49760d1b17d8c8ece959b2c683482219ac8de0adf3f646ec4b72ee8ee94eb",
+    "seed_counterbet_m1_b": "1d24e23514a8204624f1b13feada192a22308c747d1db3ef68471244a3bcd71a",
+    "seed_bet_m1_bucket2_a": "e830e92c286dcc39894cb1502468bb191051b6e42d905654321048a8525a5120",
+    "seed_counterbet_m2_b": "44bfba80080e4d65e452e1b09b052077782b108d841722d9e6216780dce6ec5e",
+    "seed_create_fast_btc_resolved": "2c37f494fffbabec7ba1d5fe3ee4e5fedfe9c5fee588173c7a941a0c372576cf",
+    "seed_create_fast_eth_settle_ready": "7bf0422533daa5db128f72c828f2782b4df2ad6dca449632ada386d598b10286",
+    "seed_create_fast_event_bonded": "2d8b42d17f2bb4d78c764541854fe80343fa20d9162cebf56f5944bd545de6e6",
+    "seed_bet_fast_btc_up": "d359648bba26b5f0ca176b2679333f739460fc1007b5d02d497f9cdb110de23e",
+    "seed_bet_fast_btc_down": "22d83f751ce19d96f933ce5938f96d5702e38a1fa776f180f9e464bc71327e9b",
+    "seed_bet_fast_eth_up": "c98eabdc11b8f9a007559695d06f4ea250b24df6f25b7b21347cda27bd8b5eb1",
+    "seed_bet_fast_eth_down": "55aa143bec156dac8cc2c8a8d7a92f71a1678a941a312af6df1f18e8f8c184ca",
+    "seed_bet_fast_event_yes": "b2825e447b4be099105fdcfc2d9abfe5db866e5d48203e0d04be2b39ad02960e",
+    "seed_bet_fast_event_no": "4680a2c768abe4bdbc7248b9656335f0e637fbfd328fe9d5f47ef59da3af5b13",
+    "seed_create_sol_binary_7d": "2b0251b079949349043f29142efe74b2d25b8f3d0f6b2879e272fd227e8f541b",
+    "seed_create_xau_range_7d": "a07fd1e84f1e12598fa06d28817afc93991ca7ed5e187ee3253122d7a6eaf9d8",
+    "seed_create_eth_range_7d": "f5bc832d813cc49be5cde1092cd5c8b6e40737982c19d91970e2e4f853fb7eea",
+    "seed_create_stellar_tvl_event_7d": "6e6cd73559f39fce731ce91b22683992692b3d919c7729fb15249721f5e046fa",
+    "seed_bet_sol_up": "00c8d3935d1862defb3d5b87f7f074403022c862f30e2b6e232ef7950005bff2",
+    "seed_bet_sol_down": "46eefb660d899b5fa619e32e861d2dc1f68dcd233286503a52f9aadc48844c90",
+    "seed_bet_xau_b1": "f4269fe315093265da76cea45f3c14584a56e30315e423935fc21f1b7f2567c8",
+    "seed_bet_xau_b2": "a7a4e7871e40c947e9567b479bed9ec8bb0124224b37f8c400476d9eea8cf027",
+    "seed_bet_xau_b3": "b08fcf26f3c44999755a4bc90de3b8ca48ff8fc51abb9fdf49e66386c97e1305",
+    "seed_bet_eth_b2": "a73e3f5dfccf99c382c76836479becb555a92d29e8a977004d1eb1ea1c57ee42",
+    "seed_bet_eth_b1": "64971791d3dfef54bb80ff3b5beac7cb2097438a337b3b50b34b29e2762b6e9b",
+    "seed_bet_eth_b0": "6e13bf7ada0e9e12032956fed766679d659889cc266954960e78cd8370c0150b",
+    "seed_bet_tvl_yes": "d31093a708b5843aea3a3b15c37538b65fcf79d4f2271db698023a5033084f41",
+    "seed_bet_tvl_no": "2ec8a759fd834da63514a7b9603f6dfe913ffca5c55d9092a59e99366de983e2",
+    "seed_resolve_fast_btc_oracle": "2360445f7b2797b2efa1bbbd0bda01380f980e62924c9bf668a705a2d3cd4a61",
+    "seed_claim_fast_btc_winner": "b90a6251bde03fc93f45044b1e4fda74e24b621d935845e48bdd13a79d608c3b",
+    "seed_propose_fast_event_bond50": "9669c5cf5a0e100beec90e1b2b35abea1d8922ef9d147ed59aa54da262a286f0",
+    "seed_finalize_fast_event": "c4d3aac67971a58063da0b4accedac12a78a8c1109f6fc4033dc80791bd15340",
+    "seed_claim_fast_event_winner": "23a03d1ef3e47356966578a54794481a41db5b80bdb87d4f579ed16c2c465bcf"
+  },
+  "seededAt": "2026-12-24T05:55:31.135Z",
+  "totalVerifiedTxs": 68,
+  "liveSummary": {
+    "lpPoolXlm": 11006.56,
+    "leveragedTokens": 8,
+    "predictionMarkets": 10,
+    "settleReadyMarketId": 4,
+    "resolvedPriceMarketId": 3,
+    "resolvedEventMarketId": 5,
+    "conservationVerified": true
   }
 }
