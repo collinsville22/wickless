@@ -1,90 +1,111 @@
 :root {
-  color-scheme: light;
+  /* === WICKLESS Design Philosophy: "Mineral Clearinghouse — Dimensional Daylight" === */
+  /* Inspired by Benji Taylor's dimensional software craft: one top-left light source,
+     stage-on-ground breathing room, and tactile lifted action instruments. */
 
-  /* 60% Warm Paper Canvas & Surface Elevation */
-  --canvas: #f6f5f0;
-  --canvas: oklch(0.968 0.008 92);
+  /* 60% Cool Mineral Alabaster Ground */
+  --canvas: #f2f5f8;
+  --canvas-glow: #fbfdff;
   --surface: #ffffff;
-  --surface: oklch(1 0 0);
-  --surface-subtle: #efede6;
-  --surface-subtle: oklch(0.944 0.011 90);
-  --surface-hover: #f9f8f4;
-  --surface-glass: rgba(246, 245, 240, 0.88);
+  --surface-sheen: #fcfdfe;
+  --surface-subtle: #e9eff5;
+  --surface-hover: #f5f8fb;
+  --surface-glass: rgba(242, 245, 248, 0.84);
 
-  /* 30% Structural Ink & Hairlines (WCAG AA >= 4.5:1) */
-  --ink: #141413;
-  --ink: oklch(0.185 0.004 90);
-  --ink-secondary: #4e4b45;
-  --ink-muted: #66625a;
-  --border-subtle: rgba(20, 20, 19, 0.08);
-  --border-default: #e2ded3;
-  --border-strong: #c6bfb0;
+  /* Dimensional Ticket Outer Tray */
+  --tray-bg-top: rgba(255, 255, 255, 0.86);
+  --tray-bg-bot: rgba(227, 235, 243, 0.72);
+  --tray-border: #c5d1de;
+  --paper-border: #d5dfe9;
 
-  /* <=10% Semantic Signal Ink ONLY */
-  --long: #0c7a4b;
-  --long-soft: #e6f5ee;
-  --long-border: rgba(12, 122, 75, 0.24);
+  /* Architectural Hairlines (Slate-Tinted, Zero Mud) */
+  --border-subtle: #e4eaf0;
+  --border-default: #d6dfe8;
+  --border-strong: #bcc8d6;
 
-  --short: #c83219;
-  --short-soft: #fdece9;
-  --short-border: rgba(200, 50, 25, 0.24);
+  /* Typographic Ink Hierarchy (5 Inks) */
+  --ink: #17222d;
+  --ink-secondary: #475869;
+  --ink-muted: #768798;
+  --ink-faint: #98a6b4;
 
-  --warn: #a64b08;
-  --warn-soft: #fef3c7;
-  --warn-border: rgba(166, 75, 8, 0.28);
+  /* Earned Semantic Accents (10%) */
+  --long: #0d7a64;
+  --long-hover: #0a6653;
+  --long-soft: #eaf6f2;
+  --long-border: #b6ded4;
 
-  --pq: #1d4ed8;
-  --pq-soft: #eaf0ff;
-  --pq-border: rgba(29, 78, 216, 0.24);
+  --short: #cf3824;
+  --short-hover: #b22d1b;
+  --short-soft: #fdf0ee;
+  --short-border: #f2c3bc;
 
-  --focus-ring: #141413;
+  --warn: #a3520a;
+  --warn-soft: #fdf5e8;
+  --warn-border: #eed3a5;
+
+  --pq: #2152d1;
+  --pq-hover: #1942ad;
+  --pq-soft: #eef3fe;
+  --pq-border: #c2d4fa;
+
+  --focus-ring: #17222d;
 
   /* Typography */
-  --font-display: "Fraunces", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Type Scale */
-  --text-kpi: 1.75rem;
-  --text-h2: 1.125rem;
-  --text-body: 0.875rem;
-  --text-sm: 0.8125rem;
-  --text-micro: 0.75rem;
+  --text-kpi: clamp(28px, 3vw, 36px);
+  --text-h2: clamp(19px, 1.8vw, 22px);
+  --text-body: 14.5px;
+  --text-sm: 13px;
+  --text-micro: 12px;
 
-  /* 4px Spacing Grid */
+  /* 4px Spacing Scale */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
   --s-4: 16px;
   --s-5: 20px;
   --s-6: 24px;
-  --s-8: 32px;
+  --s-7: 32px;
+  --s-8: 44px;
 
   /* Concentric Radii */
-  --r-panel: 14px;
-  --r-control: 10px;
+  --r-tray: 16px;
+  --r-paper: 11px;
+  --r-panel: 12px;
+  --r-control: 9px;
   --r-inner: 6px;
   --r-pill: 999px;
 
-  /* Subtle Daylight Elevation */
-  --shadow-ticket: 0 1px 2px rgba(20, 20, 19, 0.04), 0 8px 24px -8px rgba(20, 20, 19, 0.06);
-  --shadow-popover: 0 4px 16px -4px rgba(20, 20, 19, 0.11), 0 1px 2px rgba(20, 20, 19, 0.05);
+  /* Coherent Top-Left Light Elevation Shadows (Slate-Tinted) */
+  --shadow-tray:
+    inset 0 1px 0 #ffffff,
+    inset 1px 0 0 rgba(255, 255, 255, 0.72),
+    0 1px 2px rgba(27, 45, 64, 0.08),
+    0 20px 34px -20px rgba(27, 45, 64, 0.28);
+  --shadow-paper:
+    0 1px 2px rgba(27, 45, 64, 0.06),
+    0 4px 10px -6px rgba(27, 45, 64, 0.14);
+  --shadow-popover:
+    0 14px 36px -8px rgba(23, 34, 45, 0.16),
+    0 2px 6px rgba(23, 34, 45, 0.06);
+  --shadow-btn-primary:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(23, 34, 45, 0.18);
+  --shadow-btn-subtle:
+    inset 0 1px 0 #ffffff,
+    0 1px 1px rgba(23, 34, 45, 0.04);
 
-  /* Emil Kowalski / Apple Motion Tokens */
+  /* Motion (Caused, Unhurried) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --t-press: 120ms;
-  --t-ui: 180ms;
-  --t-tray: 240ms;
+  --t-ui: 160ms;
+  --t-tray: 220ms;
 
-  /* Layout Geometry */
+  /* Layout */
   --shell-max: 1180px;
-  --topbar-h: 56px;
-  --ticket-w: 368px;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --surface-glass: #f6f5f0;
-  }
+  --ticket-w: 392px;
+  --topbar-h: 58px;
 }

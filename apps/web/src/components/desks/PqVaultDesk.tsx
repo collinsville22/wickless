@@ -78,9 +78,9 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
 
   return (
     <div className="workbench">
-      {/* Left 65% Security Status & Live Guardrails */}
+      {/* Left 65% Security Status & Live Guardrails (Stage-on-Ground) */}
       <div className="stage">
-        <section className="panel" aria-label="Post-Quantum ML-DSA-65 Vault Lock status">
+        <section className="stage-section" aria-label="Post-Quantum ML-DSA-65 Vault Lock status">
           <div className="verdict-head" style={{ marginBottom: "18px" }}>
             <div style={{ display: "flex", gap: "14px", alignItems: "flex-start" }}>
               <svg
@@ -317,8 +317,9 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
         </section>
       </div>
 
-      {/* Right 35% Sticky PQ Key Control Ticket */}
+      {/* Right 35% Dimensional PQ Key Control Ticket */}
       <aside className="ticket-col" aria-label="Post-Quantum Vault controls">
+        <div className="ticket-frame">
         <div className="ticket">
           <div>
             <div className="row-between" style={{ marginBottom: "6px" }}>
@@ -373,6 +374,11 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
             <ShieldCheck size={14} aria-hidden="true" />
             <span>Your ML-DSA-65 private key stays in browser storage and never leaves your device.</span>
           </div>
+        </div>
+        <div className="ticket-tray-footer">
+          <span>NIST FIPS 204 · CAP-0087</span>
+          <span>Zero KYC</span>
+        </div>
         </div>
       </aside>
     </div>

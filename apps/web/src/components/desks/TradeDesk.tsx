@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Library, Lock, RefreshCw, Zap } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Library, Lock, Play, RefreshCw, ShieldAlert, Zap } from "lucide-react";
 import { LivePriceChart } from "../charts/LivePriceChart";
 import { KeyedStressReplay, WickStressChart } from "../charts/WickStressChart";
 import { AssetBadge } from "../common/AssetBadge";
+import { SplitNumber } from "../common/SplitNumber";
 import { formatRelativeAge, formatSmartUsdE7, formatXlm } from "../../lib/format";
 import {
   BPS_DENOM,
@@ -43,6 +44,8 @@ interface TradeDeskProps {
   onSellToken: (bucketId: number, shares: bigint) => void;
   onSyncToken: (bucketId: number) => void;
   onRunStress: (asset: string, crashBps: number) => void;
+  onTryLiveTrade: () => void;
+  onTestRefusal: () => void;
 }
 
 export const TradeDesk: React.FC<TradeDeskProps> = ({
@@ -64,6 +67,8 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   onSellToken,
   onSyncToken,
   onRunStress,
+  onTryLiveTrade,
+  onTestRefusal,
 }) => {
   const [chartMode, setChartMode] = useState<"live" | "wick">("live");
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -304,8 +309,8 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
         </div>
 
         {activeBucket && (
-          <section className="panel" aria-label={`${activeBucket.name} live price chart and wick replay`}>
-            <div className="verdict-head" style={{ marginBottom: "16px" }}>
+          <section className="stage-section" aria-label={`${activeBucket.name} live price chart and wick replay`}>
+            <div className="verdict-head" style={{ marginBottom: "18px" }}>
               <div>
                 <h1 className="verdict-title">
                   <AssetBadge symbol={activeBucket.asset} size={28} />
@@ -337,8 +342,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
 
               <div className="kpi-stack">
                 <p className="kpi-value tnum">
-                  {sharePriceXlm.toFixed(4)}
-                  <span className="kpi-unit">XLM / share</span>
+                  <SplitNumber value={sharePriceXlm.toFixed(4)} unit="XLM / sh" />
                 </p>
                 <div style={{ marginTop: "6px", display: "flex", justifyContent: "flex-end", gap: "6px", flexWrap: "wrap" }}>
                   <div className="seg-track" role="group" aria-label="Chart mode">
@@ -429,9 +433,10 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
         )}
       </div>
 
-      {/* Right 35% Sticky Action Ticket */}
+      {/* Right 35% Dimensional Lifted Action Ticket */}
       <aside className="ticket-col" aria-label="Leveraged token order ticket">
-        <form className="ticket" onSubmit={handleSubmitOrder} noValidate>
+        <div className="ticket-frame">
+          <form className="ticket" onSubmit={handleSubmitOrder} noValidate>
           <div className="seg-track" role="group" aria-label="Order side">
             <button
               type="button"
@@ -561,6 +566,27 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
             )}
           </button>
         </form>
+        <div className="ticket-tray-footer">
+          <button
+            type="button"
+            className="tray-link-btn interactive"
+            disabled={Boolean(busy)}
+            onClick={onTryLiveTrade}
+          >
+            <Play size={11} aria-hidden="true" />
+            <span>{busy === "Try Live Trade" ? "Executing…" : "1-Click Live Trade"}</span>
+          </button>
+          <button
+            type="button"
+            className="tray-link-btn interactive"
+            disabled={Boolean(busy)}
+            onClick={onTestRefusal}
+          >
+            <ShieldAlert size={11} style={{ color: "var(--warn)" }} aria-hidden="true" />
+            <span>{busy === "Test On-Chain Refusal" ? "Verifying…" : "Test Refusal (#15)"}</span>
+          </button>
+        </div>
+        </div>
       </aside>
     </div>
   );

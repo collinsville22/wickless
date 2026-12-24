@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { CheckCircle2, Lock, ShieldCheck } from "lucide-react";
 import { ExposureSafetyGauge } from "../charts/ExposureSafetyGauge";
 import { AssetBadge } from "../common/AssetBadge";
+import { SplitNumber } from "../common/SplitNumber";
 import { formatXlm, middleTruncate } from "../../lib/format";
 import {
   bucketExposureXlm,
@@ -232,9 +233,9 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
 
   return (
     <div className="workbench">
-      {/* Left 65% Solvency & Yield Stage */}
+      {/* Left 65% Solvency & Yield Stage (Stage-on-Ground) */}
       <div className="stage">
-        <section className="panel" aria-label="Unified Earn Pool solvency overview">
+        <section className="stage-section" aria-label="Unified Earn Pool solvency overview">
           <div className="verdict-head" style={{ marginBottom: "20px" }}>
             <div>
               <h1 className="verdict-title">
@@ -257,8 +258,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
 
             <div className="kpi-stack">
               <p className="kpi-value tnum">
-                {poolState ? formatXlm(poolState.lp_xlm, 2) : "—"}
-                <span className="kpi-unit">XLM TVL</span>
+                {poolState ? (
+                  <SplitNumber value={formatXlm(poolState.lp_xlm, 2)} unit="XLM TVL" />
+                ) : (
+                  "—"
+                )}
               </p>
               <div className="verdict-sub tnum">Share price: {sharePrice.toFixed(5)} XLM</div>
             </div>
@@ -401,8 +405,9 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
         </section>
       </div>
 
-      {/* Right 35% Sticky Deposit / Withdraw Ticket */}
+      {/* Right 35% Dimensional Deposit / Withdraw Ticket */}
       <aside className="ticket-col" aria-label="Earn Pool deposit and withdraw ticket">
+        <div className="ticket-frame">
         <form className="ticket" onSubmit={handleSubmit} noValidate>
           <div className="seg-track" role="group" aria-label="Liquidity action">
             <button
@@ -556,6 +561,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               : "Withdraw Liquidity"}
           </button>
         </form>
+        <div className="ticket-tray-footer">
+          <span>20% idle liquidity buffer</span>
+          <span>CAP-0084 muxed ready</span>
+        </div>
+        </div>
       </aside>
     </div>
   );

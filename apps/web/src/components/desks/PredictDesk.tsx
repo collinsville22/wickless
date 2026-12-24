@@ -742,8 +742,9 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
         </div>
       </div>
 
-      {/* Right 35% Sticky Bet & Settlement Ticket */}
+      {/* Right 35% Dimensional Bet & Settlement Ticket */}
       <aside className="ticket-col" aria-label="Prediction order and settlement ticket">
+        <div className="ticket-frame">
         {activeMarket && activeState ? (
           <div className="ticket">
             <div>
@@ -1078,6 +1079,11 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
             <p className="prose-note">Select a market from the list to stake or settle.</p>
           </div>
         )}
+        <div className="ticket-tray-footer">
+          <span>1.0% fee → Shared Earn Pool</span>
+          <span>0-stroop conservation</span>
+        </div>
+        </div>
       </aside>
     </div>
   );

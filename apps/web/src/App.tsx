@@ -4,7 +4,6 @@ import deployment from "../../../deployments/testnet.json";
 import { KeyedStressReplay } from "./components/charts/WickStressChart";
 import { ActivityDrawer, ActivityEntry } from "./components/chrome/ActivityDrawer";
 import { Header } from "./components/chrome/Header";
-import { JudgeProofBar } from "./components/chrome/JudgeProofBar";
 import { PortfolioStrip } from "./components/chrome/PortfolioStrip";
 import { ReceiptNotice, ReceiptToast } from "./components/chrome/ReceiptToast";
 import { AssetLibraryModal } from "./components/common/AssetLibraryModal";
@@ -738,20 +737,14 @@ export default function App() {
         wallet={wallet}
         walletXlm={data.userXlmBalance}
         activityCount={activity.length}
+        refreshing={refreshing}
         busy={busy}
+        onRefresh={() => void refresh()}
         onOpenActivity={() => setActivityOpen(true)}
         onConnectFreighter={handleConnectFreighter}
         onConnectDemo={handleConnectDemo}
         onResetDemo={handleResetDemo}
         onDisconnect={handleDisconnect}
-      />
-
-      <JudgeProofBar
-        busy={busy}
-        refreshing={refreshing}
-        onTryLiveTrade={handleTryLiveTrade}
-        onTestRefusal={handleTestUnsignedRefusal}
-        onRefresh={() => void refresh()}
       />
 
       <main id="main-content" className="shell">
@@ -781,7 +774,7 @@ export default function App() {
 
         <ReceiptToast receipt={receipt} onDismiss={() => setReceipt(null)} />
 
-        <div role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <div key={tab} className="stage-swap" role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === "trade" && (
             <TradeDesk
               loading={status === "loading"}
@@ -802,6 +795,8 @@ export default function App() {
               onSellToken={handleSellToken}
               onSyncToken={handleSyncToken}
               onRunStress={handleRunStress}
+              onTryLiveTrade={handleTryLiveTrade}
+              onTestRefusal={handleTestUnsignedRefusal}
             />
           )}
 

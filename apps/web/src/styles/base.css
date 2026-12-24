@@ -8,7 +8,10 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--canvas);
+  min-height: 100%;
+  background-color: var(--canvas);
+  background-image: radial-gradient(ellipse 90% 55% at 18% -8%, var(--canvas-glow) 0%, transparent 65%);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 16px;
@@ -55,8 +58,8 @@ a {
 
 .skip-link:focus-visible {
   left: 12px;
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring);
 }
 
 .tnum {
@@ -71,13 +74,13 @@ a {
 .shell {
   max-width: var(--shell-max);
   margin: 0 auto;
-  padding: 0 var(--s-5) var(--s-8);
+  padding: var(--s-5) var(--s-5) var(--s-8);
 }
 
 .workbench {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--ticket-w);
-  gap: var(--s-6);
+  gap: var(--s-7);
   align-items: start;
 }
 
@@ -85,19 +88,19 @@ a {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--s-4);
+  gap: var(--s-5);
 }
 
 .ticket-col {
   min-width: 0;
   position: sticky;
-  top: calc(var(--topbar-h) + 16px);
+  top: calc(var(--topbar-h) + 20px);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 980px) {
   .workbench {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--s-4);
+    gap: var(--s-5);
   }
 
   .ticket-col {
@@ -107,7 +110,7 @@ a {
 
 @media (max-width: 520px) {
   .shell {
-    padding: 0 var(--s-3) var(--s-8);
+    padding: var(--s-4) var(--s-3) var(--s-8);
   }
 }
 
@@ -118,12 +121,13 @@ a {
     transform var(--t-press) var(--ease-out),
     background-color var(--t-ui) var(--ease-out),
     border-color var(--t-ui) var(--ease-out),
+    box-shadow var(--t-ui) var(--ease-out),
     color var(--t-ui) var(--ease-out),
     opacity var(--t-ui) var(--ease-out);
 }
 
 .interactive:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.975);
 }
 
 :where(button, a, summary, [tabindex]):focus-visible {
@@ -166,6 +170,22 @@ select:focus-visible {
   );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* Benji motion.md: Page swap keeps chrome steady and crossfades body with a subtle 6px rise */
+@keyframes stageSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stage-swap {
+  animation: stageSwap 200ms var(--ease-out);
 }
 
 @keyframes trayEnter {

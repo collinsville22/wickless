@@ -16,7 +16,9 @@ interface HeaderProps {
   wallet: WalletSession | null;
   walletXlm: bigint | null;
   activityCount: number;
+  refreshing: boolean;
   busy: string | null;
+  onRefresh: () => void;
   onOpenActivity: () => void;
   onConnectFreighter: () => void;
   onConnectDemo: () => void;
@@ -43,7 +45,9 @@ export const Header: React.FC<HeaderProps> = ({
   wallet,
   walletXlm,
   activityCount,
+  refreshing,
   busy,
+  onRefresh,
   onOpenActivity,
   onConnectFreighter,
   onConnectDemo,
@@ -118,10 +122,13 @@ export const Header: React.FC<HeaderProps> = ({
             onSelectTab("trade");
           }}
         >
-          <span className="brand-mark" aria-hidden="true">
-            W
-          </span>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <line x1="3.5" y1="5.5" x2="20.5" y2="5.5" stroke="#17222d" strokeWidth="1.6" strokeLinecap="round" />
+            <rect x="8.5" y="7.8" width="7" height="8.4" rx="2" fill="#0d7a64" />
+            <line x1="3.5" y1="18.5" x2="20.5" y2="18.5" stroke="#17222d" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
           <span>WICKLESS</span>
+          <span className="brand-sub">Testnet</span>
         </a>
 
         <nav className="nav-tabs" role="tablist" aria-label="WICKLESS workspaces">
@@ -222,6 +229,18 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
           </div>
+
+          {/* Sync Live Testnet State */}
+          <button
+            type="button"
+            className="btn btn-icon interactive"
+            aria-label="Sync live Stellar Testnet state"
+            title="Sync live Stellar Testnet state"
+            disabled={refreshing}
+            onClick={onRefresh}
+          >
+            <RefreshCw size={13} className={refreshing ? "spin" : ""} aria-hidden="true" />
+          </button>
 
           {/* Transaction Activity Log Button */}
           <button
