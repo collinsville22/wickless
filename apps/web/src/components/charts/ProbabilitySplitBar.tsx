@@ -34,7 +34,7 @@ export const ProbabilitySplitBar: React.FC<ProbabilitySplitBarProps> = ({
 
   const formatOdds = (sideStake: bigint) => {
     if (!hasPool) return "Open";
-    if (sideStake === 0n) return "First bet";
+    if (sideStake === 0n) return "Be first";
     const mult = Number(total) / Number(sideStake);
     return mult >= 1000 ? ">999x" : `${mult.toFixed(2)}x`;
   };

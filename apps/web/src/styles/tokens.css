@@ -34,18 +34,18 @@
   /* 1 Brand Voltage (<3% Viewport Budget): Clearinghouse Cobalt */
   --pq: #2147d8;
   --pq-hover: #1a3bb5;
-  --pq-soft: rgba(33, 71, 216, 0.075);
+  --pq-soft: rgba(33, 71, 216, 0.09);
   --pq-border: rgba(33, 71, 216, 0.22);
 
-  /* Surgical Semantic Status (Quiet Text, 6px Dots, Soft 7% Washes — Never Neon Walls) */
+  /* Surgical Semantic Status (Quiet Text, 6px Dots, Soft Washes — Never Neon Walls) */
   --long: #13734c;
   --long-hover: #0f5f3e;
-  --long-soft: rgba(19, 115, 76, 0.075);
+  --long-soft: rgba(19, 115, 76, 0.095);
   --long-border: rgba(19, 115, 76, 0.22);
 
   --short: #b42334;
   --short-hover: #961b2a;
-  --short-soft: rgba(180, 35, 52, 0.075);
+  --short-soft: rgba(180, 35, 52, 0.095);
   --short-border: rgba(180, 35, 52, 0.22);
 
   --warn: #9a6310;

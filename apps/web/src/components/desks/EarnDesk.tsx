@@ -49,8 +49,8 @@ interface EarnDeskProps {
 }
 
 const AUDIT_TABS = [
-  { id: "exposure" as const, label: "Bucket Exposure" },
-  { id: "solvency" as const, label: "Solvency & CAP-0084" },
+  { id: "exposure" as const, label: "Active Markets" },
+  { id: "solvency" as const, label: "Proof of Funds" },
 ];
 
 const SIDE_OPTIONS = [
@@ -225,7 +225,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     if (!poolState || !parsedAmount.ok || amountStroops <= 0n) return "—";
     if (side === "deposit") {
       const minted = computeMintShares(amountStroops, poolState.lp_total_shares, poolState.lp_xlm);
-      return `${formatXlm(minted, 2)} sh`;
+      return `${formatXlm(minted, 2)} LP`;
     }
     const assets = computeRedeemAssets(amountStroops, poolState.lp_total_shares, poolState.lp_xlm);
     return `${formatXlm(assets, 2)} XLM`;
@@ -261,30 +261,33 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
           <div className="verdict-head" style={{ marginBottom: "20px" }}>
             <div>
               <h1 className="verdict-title">
-                <span>Unified Earn Pool</span>
+                <span>Earn Pool</span>
                 {conserved === true ? (
-                  <span className="tag tag-long">
+                  <span
+                    className="tag tag-long"
+                    title="Verified live on-chain: 0-stroop exact balance conservation"
+                  >
                     <CheckCircle2 size={11} aria-hidden="true" />
-                    0-Stroop Conserved
+                    100% Backed
                   </span>
                 ) : conserved === false ? (
                   <span className="tag tag-short">Mismatch</span>
                 ) : null}
               </h1>
               <p className="verdict-sub">
-                Shared liquidity backing leveraged tokens and predictions. 80% of all fees accrue directly to LP shares.
+                Deposit XLM to earn 80% of all trading &amp; prediction fees.
               </p>
             </div>
 
             <div className="kpi-stack">
               <p className="kpi-value">
                 {poolState ? (
-                  <RollingNumber value={formatXlm(poolState.lp_xlm, 2)} unit="XLM TVL" />
+                  <RollingNumber value={formatXlm(poolState.lp_xlm, 2)} unit="XLM" />
                 ) : (
                   "—"
                 )}
               </p>
-              <div className="verdict-sub mono">Share NAV {sharePrice.toFixed(5)} XLM</div>
+              <div className="verdict-sub mono">1 LP = {sharePrice.toFixed(4)} XLM</div>
             </div>
           </div>
 
@@ -298,24 +301,24 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
 
           <div className="ledger-grid" style={{ marginTop: "18px" }}>
             <div>
-              <div className="ledger-cell-label">Your LP Position</div>
+              <div className="ledger-cell-label">Your Deposit</div>
               <div className="ledger-cell-val mono">{formatXlm(userLpValueXlm, 2)} XLM</div>
             </div>
             <div>
-              <div className="ledger-cell-label">Fees Accrued (80% LP)</div>
+              <div className="ledger-cell-label">Fees Earned</div>
               <div className="ledger-cell-val mono">{formatXlm(totalFeesXlm, 2)} XLM</div>
             </div>
             <div>
-              <div className="ledger-cell-label">Max Withdrawable</div>
+              <div className="ledger-cell-label">Withdrawable Now</div>
               <div className="ledger-cell-val mono">{formatXlm(maxWithdrawableXlm, 1)} XLM</div>
             </div>
           </div>
 
           <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
             <div className="row-between" style={{ fontSize: "12.5px" }}>
-              <span style={{ fontWeight: 540 }}>Dual Fee Streams</span>
+              <span style={{ fontWeight: 540 }}>Fee Sources</span>
               <span className="mono" style={{ color: "var(--ink-muted)", fontSize: "11.5px" }}>
-                Tokens {formatXlm(tradeFeesXlm)} · Predictions {formatXlm(predFeesXlm)} XLM
+                Trades {formatXlm(tradeFeesXlm)} · Predictions {formatXlm(predFeesXlm)} XLM
               </span>
             </div>
             <div className="dual-fee-bar" aria-hidden="true">
@@ -345,10 +348,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                 <thead>
                   <tr>
                     <th>Token</th>
-                    <th>Lev</th>
-                    <th className="num">NAV</th>
-                    <th className="num">Backing</th>
-                    <th className="num">Exposure</th>
+                    <th>Side</th>
+                    <th className="num">Price</th>
+                    <th className="num">Pool Size</th>
+                    <th className="num">Open Interest</th>
                     <th className="num">Fees</th>
                   </tr>
                 </thead>
@@ -389,17 +392,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
             <div>
               <div className="kv-list">
                 <div className="kv-row">
-                  <span className="kv-label">Your LP Position</span>
-                  <span className="kv-val mono">
-                    {formatXlm(userLpShares, 2)} sh ({formatXlm(userLpValueXlm, 2)} XLM)
-                  </span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-label">5-Bucket Accounted Balance</span>
+                  <span className="kv-label">Total Accounted Funds</span>
                   <span className="kv-val mono">{formatXlm(accountedTotalXlm, 2)} XLM</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">LP + Leveraged Buckets</span>
+                  <span className="kv-label">LP + Leveraged Tokens</span>
                   <span className="kv-val mono">
                     {poolState
                       ? `${formatXlm(poolState.lp_xlm, 1)} + ${formatXlm(poolState.total_bucket_xlm, 1)} XLM`
@@ -418,7 +415,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Asymmetric EMA Depth Guard</span>
+                  <span className="kv-label">Liquidity Ramp Guard (EMA)</span>
                   <span className="kv-val mono">
                     {poolState ? `${formatXlm(poolState.ema_depth_xlm)} XLM` : "—"}
                     {poolState && poolState.ema_depth_xlm < poolState.lp_xlm ? " (30m ramp)" : ""}
@@ -426,7 +423,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                 </div>
                 <div className="kv-row">
                   <span className="kv-label">
-                    CAP-0084 Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"}
+                    Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"} (CAP-0084)
                   </span>
                   <span className="kv-val mono">{formatXlm(muxLpTotal)} XLM routed</span>
                 </div>
@@ -453,14 +450,14 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
             <div className={`amount-box ${amountError ? "invalid" : ""}`}>
               <div className="amount-box-top">
                 <label htmlFor="lp-amount-input">
-                  {side === "deposit" ? "Deposit Amount" : "LP Shares"}
+                  {side === "deposit" ? "You Deposit" : "LP Tokens to Withdraw"}
                 </label>
                 <span className="mono">
                   {side === "deposit"
                     ? userXlmBalance !== null
                       ? `Bal ${formatXlm(userXlmBalance, 1)} XLM`
-                      : "Auto-funded"
-                    : `Avail ${formatXlm(maxWithdrawableShares, 2)} sh`}
+                      : "Free demo XLM ready"
+                    : `Avail ${formatXlm(maxWithdrawableShares, 2)} LP`}
                 </span>
               </div>
               <div className="amount-input-row">
@@ -475,7 +472,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                   aria-invalid={Boolean(amountError)}
                   aria-describedby={amountError ? "lp-amount-err" : undefined}
                 />
-                <span className="amount-suffix">{side === "deposit" ? "XLM" : "SHARES"}</span>
+                <span className="amount-suffix">{side === "deposit" ? "XLM" : "LP"}</span>
               </div>
             </div>
 
@@ -508,10 +505,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                   aria-expanded={muxEditorOpen}
                   onClick={() => setMuxEditorOpen((v) => !v)}
                 >
-                  <span className="mono">
+                  <span style={{ fontSize: "12.5px" }}>
                     {useMuxed
-                      ? `CAP-0084 Mux #${parsedMux.ok ? parsedMux.value.toString() : "—"}`
-                      : "Standard deposit_lp"}
+                      ? `Advanced Routing (Sub-Account #${parsedMux.ok ? parsedMux.value.toString() : "—"})`
+                      : "Direct Deposit"}
                   </span>
                   <span className="row-inline" style={{ gap: "4px", color: "var(--ink-muted)" }}>
                     <span>Edit</span>
@@ -535,13 +532,13 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                         onChange={(e) => setUseMuxed(e.target.checked)}
                       />
                       <label htmlFor="use-mux-cb" style={{ cursor: "pointer", fontSize: "12.5px" }}>
-                        Route via Protocol 30 <span className="mono">W...</span> muxed address
+                        Use muxed sub-account (<span className="mono">CAP-0084 W...</span>)
                       </label>
                     </div>
                     {useMuxed && (
                       <div className="field-group">
                         <label className="field-label" htmlFor="mux-id-input">
-                          Sub-Account Mux ID (u64)
+                          Sub-Account ID
                         </label>
                         <input
                           id="mux-id-input"
@@ -594,28 +591,29 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
 
             <div className="kv-list">
               <div className="kv-row">
-                <span className="kv-label">{side === "deposit" ? "Est. LP Shares" : "Est. XLM Returned"}</span>
+                <span className="kv-label">{side === "deposit" ? "You Receive" : "You Receive"}</span>
                 <span className="kv-val mono">{estTicketOut}</span>
               </div>
-              <div className="kv-row">
-                <span className="kv-label">Max Withdrawable Now</span>
-                <span className="kv-val mono">{formatXlm(maxWithdrawableXlm, 2)} XLM</span>
-              </div>
+              {side === "deposit" ? (
+                <div className="kv-row">
+                  <span className="kv-label">LP Fee Share</span>
+                  <span className="kv-val mono text-long">80% of all fees</span>
+                </div>
+              ) : (
+                <div className="kv-row">
+                  <span className="kv-label">Withdraw Limit</span>
+                  <span className="kv-val mono">{formatXlm(maxWithdrawableXlm, 2)} XLM</span>
+                </div>
+              )}
             </div>
 
             <MorphButton
               type="submit"
-              variant="primary"
+              variant={side === "deposit" ? "long" : "primary"}
               size="lg"
               pending={busy === "Deposit Earn Pool" || busy === "Withdraw Earn Pool"}
               pendingLabel={side === "deposit" ? "Depositing…" : "Withdrawing…"}
-              label={
-                side === "deposit"
-                  ? useMuxed
-                    ? "Deposit via CAP-0084"
-                    : "Deposit XLM"
-                  : "Withdraw Liquidity"
-              }
+              label={side === "deposit" ? "Deposit XLM" : "Withdraw XLM"}
               icon={<ShieldCheck size={15} aria-hidden="true" />}
               disabled={
                 Boolean(busy) ||
@@ -628,8 +626,8 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
             />
           </form>
           <div className="ticket-tray-footer">
-            <span>20% idle liquidity buffer</span>
-            <span>CAP-0084 muxed ready</span>
+            <span>80% of all fees</span>
+            <span>20% instant-exit reserve</span>
           </div>
         </div>
       </aside>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Calendar, Clock, Gavel, Plus, X } from "lucide-react";
+import { ArrowRight, Calendar, Clock, Gavel, Plus } from "lucide-react";
 import { ProbabilitySplitBar } from "../charts/ProbabilitySplitBar";
 import { RangeHistogram } from "../charts/RangeHistogram";
 import { AssetBadge } from "../common/AssetBadge";
@@ -67,7 +67,7 @@ interface PredictDeskProps {
 const CREATE_KIND_OPTIONS = [
   { value: 0 as const, label: "Up / Down" },
   { value: 1 as const, label: "Price Range" },
-  { value: 2 as const, label: "Bonded Event" },
+  { value: 2 as const, label: "Yes / No Event" },
 ];
 
 const EXPIRY_PRESET_OPTIONS = [
@@ -236,7 +236,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
       { id: "event" as const, label: "Events" },
       {
         id: "settle" as const,
-        label: settleReadyCount > 0 ? `Settle Ready (${settleReadyCount})` : "Settled",
+        label: settleReadyCount > 0 ? `Settle (${settleReadyCount})` : "Settled",
       },
     ],
     [predictions.length, settleReadyCount]
@@ -244,10 +244,6 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
 
   const totalPoolVolumeXlm = useMemo(
     () => predictions.reduce((acc, p) => acc + p.total_staked_xlm, 0n),
-    [predictions]
-  );
-  const openMarketCount = useMemo(
-    () => predictions.filter((p) => !p.resolved).length,
     [predictions]
   );
 
@@ -477,20 +473,16 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
       <div className="verdict-head">
         <div>
           <h1 className="verdict-title">
-            <span>Prediction Markets</span>
-            <span className="tag tag-neutral">{openMarketCount} Open</span>
+            <span>Predictions</span>
             {settleReadyCount > 0 && (
               <span className="tag tag-warn">{settleReadyCount} Ready to Settle</span>
             )}
           </h1>
-          <p className="verdict-sub">
-            Click any market for its full live oracle chart, strike overlay, on-chain tape, and settlement dashboard.
-          </p>
         </div>
 
         <div className="kpi-stack">
           <p className="kpi-value">
-            <RollingNumber value={formatXlm(totalPoolVolumeXlm, 2)} unit="XLM pooled" />
+            <RollingNumber value={formatXlm(totalPoolVolumeXlm, 2)} unit="XLM volume" />
           </p>
         </div>
       </div>
@@ -511,7 +503,14 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
           aria-expanded={showCreate}
           onClick={() => setShowCreate((v) => !v)}
         >
-          {showCreate ? <X size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
+          <Plus
+            size={13}
+            style={{
+              transform: showCreate ? "rotate(45deg)" : "none",
+              transition: "transform 200ms var(--ease-out)",
+            }}
+            aria-hidden="true"
+          />
           <span>{showCreate ? "Close" : "New Market"}</span>
         </button>
       </div>
@@ -520,7 +519,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
       <SmoothCollapse open={showCreate}>
         <form className="drawer-panel" onSubmit={handleCreateSubmit} noValidate>
           <div className="row-between">
-            <strong style={{ fontSize: "14px", fontWeight: 560 }}>Create Permissionless Market</strong>
+            <strong style={{ fontSize: "14px", fontWeight: 560 }}>Create Market</strong>
             <SlidingSegmented
               options={CREATE_KIND_OPTIONS}
               value={createKind}
@@ -534,7 +533,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
             {createKind !== 2 && (
               <div className="field-group">
                 <label className="field-label" htmlFor="pred-asset-trigger">
-                  Oracle Asset (20 Live Feeds)
+                  Asset
                 </label>
                 <CustomSelect
                   id="pred-asset-trigger"
@@ -552,7 +551,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
               <div className="field-group">
                 <div className="row-between">
                   <label className="field-label" htmlFor="pred-strike">
-                    Strike (USD)
+                    Target Price (USD)
                   </label>
                   {createSpotQuote && (
                     <span className="row-inline" style={{ gap: "4px" }}>
@@ -584,7 +583,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
               <div className="field-group">
                 <div className="row-between">
                   <label className="field-label" htmlFor="pred-ranges">
-                    Threshold Splits (USD)
+                    Price Splits (USD)
                   </label>
                   {createSpotQuote && (
                     <span className="row-inline" style={{ gap: "4px" }}>
@@ -636,7 +635,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
 
           <div className="field-group">
             <div className="row-between">
-              <span className="field-label">Settlement Time (On-Chain Expiry)</span>
+              <span className="field-label">Closes At</span>
               {computedDuration.ok && (
                 <span className="mono" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
                   {formatSettlementTimestamp(computedDuration.targetEpochSec)}
@@ -681,7 +680,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
 
           {createKind === 1 && parsedRangeThresholds && (
             <div className="row-inline" style={{ fontSize: "11.5px" }}>
-              <span style={{ color: "var(--ink-muted)" }}>Preview buckets:</span>
+              <span style={{ color: "var(--ink-muted)" }}>Ranges:</span>
               {buildRangeLabels(parsedRangeThresholds, parsedRangeThresholds.length + 1).map((lbl, i) => (
                 <span key={i} className="tag tag-neutral">
                   {lbl}
@@ -743,9 +742,9 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
           ) : m.disputed ? (
             <span className="tag tag-warn">Disputed</span>
           ) : m.proposal_active ? (
-            <span className="tag tag-warn">Challenge</span>
+            <span className="tag tag-warn">Dispute Open</span>
           ) : expired ? (
-            <span className="tag tag-warn">Settle Ready</span>
+            <span className="tag tag-warn">Settle Now</span>
           ) : (
             <span className="tag tag-neutral">
               <Clock size={11} aria-hidden="true" />
@@ -837,11 +836,11 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                     }}
                   >
                     <Gavel size={11} aria-hidden="true" />
-                    <span>Resolve Oracle</span>
+                    <span>Settle Now</span>
                   </button>
                 ) : (
                   <span className="market-card-cta">
-                    <span>Open Dashboard</span>
+                    <span>Trade</span>
                     <ArrowRight size={12} aria-hidden="true" />
                   </span>
                 )}

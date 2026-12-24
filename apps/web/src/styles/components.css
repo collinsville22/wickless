@@ -49,9 +49,9 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 11px 5px 9px;
-  min-height: 31px;
-  border-radius: var(--r-pill);
+  padding: 0 10px 0 9px;
+  min-height: 30px;
+  border-radius: 7px;
   border: 1px solid var(--border-default);
   background: var(--surface);
   box-shadow: var(--shadow-btn-subtle);
@@ -235,9 +235,9 @@
 }
 
 .sseg--sm .sseg__btn {
-  min-height: 26px;
+  min-height: 28px;
   font-size: 12px;
-  padding: 0 9px;
+  padding: 0 10px;
 }
 
 .sseg__btn[aria-pressed="true"] {
@@ -496,6 +496,54 @@
   }
 }
 
+.btn-long {
+  background: var(--long);
+  color: #ffffff;
+  border-color: var(--long);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(19, 115, 76, 0.24);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-long:hover:not(:disabled) {
+    background: var(--long-hover);
+    border-color: var(--long-hover);
+  }
+}
+
+.btn-short {
+  background: var(--short);
+  color: #ffffff;
+  border-color: var(--short);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(180, 35, 52, 0.24);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-short:hover:not(:disabled) {
+    background: var(--short-hover);
+    border-color: var(--short-hover);
+  }
+}
+
+.btn-pq {
+  background: var(--pq);
+  color: #ffffff;
+  border-color: var(--pq);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(33, 71, 216, 0.24);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-pq:hover:not(:disabled) {
+    background: var(--pq-hover);
+    border-color: var(--pq-hover);
+  }
+}
+
 .btn-ghost {
   border-color: transparent;
   background: transparent;
@@ -678,8 +726,8 @@
   color: var(--ink-muted);
   font-size: 12px;
   font-weight: 500;
-  padding: 3px 8px;
-  border-radius: var(--r-pill);
+  padding: 4px 9px;
+  border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -765,10 +813,9 @@
 }
 
 .ledger-cell-label {
-  font-size: 11px;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 12px;
+  font-family: var(--font-sans);
+  font-weight: 500;
   color: var(--ink-muted);
 }
 
@@ -933,7 +980,7 @@
   font-weight: 500;
 }
 
-/* === Quiet Surgical Badges (Max 1 Per Row) === */
+/* === Quiet Surgical Badges (Max 1 Per Row · Optical Cap Centering) === */
 .tag {
   display: inline-flex;
   align-items: center;
@@ -945,6 +992,39 @@
   font-weight: 500;
   white-space: nowrap;
   line-height: 1.1;
+  text-box: trim-both cap alphabetic;
+  will-change: transform;
+}
+
+.tape-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 540;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.tape-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--ink-faint);
+}
+
+.tape-dot--long {
+  background: var(--long);
+}
+
+.tape-dot--short {
+  background: var(--short);
+}
+
+.tape-dot--pq {
+  background: var(--pq);
 }
 
 .tag-long {
@@ -1026,6 +1106,21 @@
 
 .chart-path-morph {
   transition: d 520ms var(--ease-travel);
+}
+
+@keyframes chartDrawIn {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.chart-path-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: chartDrawIn 540ms var(--ease-out);
 }
 
 .chart-scrub-layer {
@@ -1771,11 +1866,9 @@
 
 .data-table th {
   text-align: left;
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-family: var(--font-sans);
+  font-size: 12px;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--ink-muted);
   padding: 6px 8px 8px 0;
   border-bottom: 1px solid var(--border-default);
@@ -2141,12 +2234,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
+  padding: 2px 6px;
+  border-radius: 5px;
   background: var(--pq-soft);
   color: var(--pq);
   font-size: 10.5px;
   font-weight: 560;
+  text-box: trim-both cap alphabetic;
 }
 
 .rhist__spot-dot {
@@ -2159,10 +2253,10 @@
 .rhist__mine {
   font-size: 11px;
   color: var(--ink-secondary);
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  padding: 1px 6px;
-  border-radius: 4px;
+  background: var(--surface-subtle);
+  padding: 2px 6px;
+  border-radius: 5px;
+  text-box: trim-both cap alphabetic;
 }
 
 .rhist__right {
@@ -2218,11 +2312,11 @@
   }
 }
 
-/* === PQ Vault Cryptographic Signing Pipeline === */
+/* === Ground-Integrated Step Pipeline (Zero Nested-Box Fatigue) === */
 .pq-pipeline {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s-2);
+  gap: var(--s-4);
   padding-top: var(--s-4);
   border-top: 1px solid var(--border-subtle);
 }
@@ -2230,31 +2324,33 @@
 .pq-stage {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 11px;
-  border-radius: var(--r-control);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface);
+  gap: 2px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border-default);
+  background: transparent;
 }
 
 .pq-stage--active {
-  border-color: var(--pq-border);
-  background: var(--pq-soft);
+  border-left-color: var(--pq);
 }
 
 .pq-stage__num {
   font-size: 10.5px;
-  color: var(--ink-muted);
+  color: var(--ink-faint);
+}
+
+.pq-stage--active .pq-stage__num {
+  color: var(--pq);
 }
 
 .pq-stage__title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 560;
   color: var(--ink);
 }
 
 .pq-stage__sub {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--ink-muted);
 }
 

@@ -247,10 +247,11 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
             type="button"
             className="ema-toggle interactive"
             aria-pressed={showEma}
+            title="5-minute smoothed EMA (300s) that clamps sudden flash wicks"
             onClick={() => setShowEma((v) => !v)}
           >
             <span className="ema-dash-swatch" aria-hidden="true" />
-            <span>300s EMA</span>
+            <span>Wick Guard</span>
           </button>
           <SlidingSegmented
             options={TF_OPTIONS}
@@ -281,7 +282,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
           }}
         >
           <Activity size={16} aria-hidden="true" />
-          <span>Historical Reflector SEP-40 ticks unavailable for {asset} in this window.</span>
+          <span>No recent price history for {asset} in this timeframe.</span>
         </div>
       ) : (
         <svg
@@ -295,7 +296,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.11" />
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.055" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
             </linearGradient>
           </defs>

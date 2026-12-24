@@ -212,8 +212,8 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
   return (
     <div className="chart-wrap">
       <div className="chart-toolbar">
-        <span className="mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
-          Reflector SEP-40 Live Feed · {thresholdsUsd.length === 1 ? "Strike overlay" : `${thresholdsUsd.length} range thresholds`}
+        <span className="mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }} title="Live Reflector SEP-40 on-chain oracle history">
+          Live Price · {thresholdsUsd.length === 1 ? "Target Line" : `${thresholdsUsd.length + 1} Zones`}
         </span>
         <SlidingSegmented
           options={TF_OPTIONS}
@@ -257,7 +257,7 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.11" />
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.055" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
             </linearGradient>
           </defs>

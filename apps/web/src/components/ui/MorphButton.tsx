@@ -6,7 +6,7 @@ interface MorphButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonEle
   pending?: boolean;
   pendingLabel?: string;
   icon?: React.ReactNode;
-  variant?: "primary" | "default" | "ghost" | "refusal";
+  variant?: "primary" | "long" | "short" | "pq" | "default" | "ghost" | "refusal";
   size?: "sm" | "md" | "lg";
 }
 
@@ -30,6 +30,12 @@ export const MorphButton: React.FC<MorphButtonProps> = ({
   const variantClass =
     variant === "primary"
       ? "btn-primary"
+      : variant === "long"
+      ? "btn-long"
+      : variant === "short"
+      ? "btn-short"
+      : variant === "pq"
+      ? "btn-pq"
       : variant === "ghost"
       ? "btn-ghost"
       : variant === "refusal"

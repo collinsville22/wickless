@@ -13,21 +13,21 @@ This runs:
 ## 2. Live Web App Walkthrough (2 Minutes, Zero Wallet Needed)
 Open the live GitHub Pages app: [`https://collinsville22.github.io/wickless/`](https://collinsville22.github.io/wickless/)
 
-1. **Trade Tab — Click `1-Click Live Trade` (bottom of right ticket):**
-   - Auto-funds a fresh browser Demo Sponsor keypair via official Stellar Testnet Friendbot (or connect Freighter via top-right `Connect`).
+1. **Trade Tab — Click `Try Sample Trade` (bottom of right ticket):**
+   - Auto-funds a fresh browser Demo Wallet via official Stellar Testnet Friendbot (or connect Freighter via top-right `Connect`).
    - Executes a real live Testnet `deposit_lp_muxed` (`CAP-0084` `W...` muxed address `#42`) + `buy_token` on **`BTC3L`** priced by live Reflector CEX + RedStone feeds.
    - Displays a human-readable receipt + clickable `stellar.expert/explorer/testnet/tx/...` links (also logged in the top-right Activity drawer, shortcut `A`).
 2. **Trade Tab — Permissionless Launch & Flash-Wick Survival:**
-   - Press `/` (or click **`Launch`**) to open the 20-asset **Oracle-Verified Token Library** (`BTC`, `ETH`, `SOL`, `XLM`, `XAU` Gold, `EUR`, `GBP`, `AVAX`, etc.) and launch a new token (e.g. `AVAX3L` or `GBP3L`) in 1 click.
-   - Switch the chart toggle to **`Wick Replay`** and click **`Verify On-Chain`** to run `simulate_wick_stress` live on Stellar Testnet comparing Classic `5x` Perp (liquidated) vs. `WICKLESS` `3x` (zero liquidations).
-   - Inspect the below-the-fold **`Payoff Matrix`**, **`Pool Risk & Depth`**, and **`Live On-Chain Tape`** (streaming real Soroban RPC `getEvents` transfers).
+   - Press `/` (or click **`All 20 Assets`**) to open the 20-asset **Markets** library (`BTC`, `ETH`, `SOL`, `XLM`, `XAU` Gold, `EUR`, `GBP`, `AVAX`, etc.) and create a new leveraged token (e.g. `AVAX3L` or `GBP3L`) in 1 click.
+   - Switch the chart toggle to **`Flash Crash Sim`** and click **`Verify On-Chain`** to run `simulate_wick_stress` live on Stellar Testnet comparing Classic `5x` Perp (liquidated) vs. `WICKLESS` `3x` (zero liquidations).
+   - Inspect the below-the-fold **`vs. 5x Perps`**, **`Pool Safety`**, and **`Recent Trades`** (streaming real Soroban RPC `getEvents` transfers).
 3. **Predict Tab — Individual Market Dashboards & 1-Click Live Settlement:**
-   - Browse the 2-column directory (`10` live Testnet markets across Up/Down, 4-Bucket Price Ranges, and Bonded Events) or filter by **`Settle Ready`**.
-   - Click any market card to open its dedicated dashboard (`?tab=predict&market=<id>`) with live Reflector SEP-40 strike overlays, parimutuel payout calculator, and per-market on-chain tape.
-   - Click **`Resolve Oracle`** on the expired `Settle Ready` ETH market to trigger permissionless live oracle settlement on-chain.
+   - Browse the 2-column directory (`10` live Testnet markets across Up/Down, 4-Bucket Price Ranges, and Yes/No Events) or filter by **`Settle`**.
+   - Click any market card to open its dedicated dashboard (`?tab=predict&market=<id>`) with live Reflector SEP-40 target-line overlays, parimutuel payout calculator, and per-market on-chain activity.
+   - Click **`Settle Now`** on an expired market to trigger permissionless live oracle settlement on-chain.
 4. **Earn Tab — Unified Liquidity & CAP-0084 Institutional Muxing:**
-   - Deposit XLM (standard or custom CAP-0084 `W...` Mux ID) into the single shared Earn Pool earning 80% of fees from **both** leveraged tokens and predictions, and watch the live `80%` safety cap gauge.
+   - Deposit XLM (with `CAP-0084` `W...` Sub-Account `#42` routing enabled by default under **`Advanced Routing`**, or toggle off for standard deposit) into the single shared Earn Pool earning 80% of fees from **both** leveraged tokens and predictions, and inspect **`Pool Utilization`** + **`Proof of Funds`**.
 5. **PQ Vault Tab — Protocol 30 NIST `ML-DSA-65` Post-Quantum Security (`CAP-0087`):**
-   - Click **`Unsigned Withdraw Refusal (#15)`** to arm a real `1,952 B` NIST FIPS 204 `ML-DSA-65` Vault Lock and watch Stellar Testnet reject an unsigned withdrawal live with `Error(Contract, #15 — VaultLocked)`.
-   - Click **`80% Exposure Cap Refusal (#8)`** to verify live Soroban exposure-cap enforcement.
-   - Click **`Sign & Unlock Vault`** to generate a real `3,309 B` `ML-DSA-65` signature in the browser (`@noble/post-quantum`) and verify it natively on-chain via Stellar Protocol 30 `env.crypto().ml_dsa_65_verify`.
+   - Click **`Test Blocked Withdrawal`** to arm a real `1,952 B` NIST FIPS 204 `ML-DSA-65` Vault Lock and watch Stellar Testnet reject an unsigned withdrawal live with `Error(Contract, #15 — VaultLocked)`.
+   - Click **`Test Max-Cap Block`** to verify live Soroban 80% exposure-cap enforcement (`Error(Contract, #8)`).
+   - Click **`Enable Vault Lock`** / **`Disable Vault Lock`** to generate a real `3,309 B` `ML-DSA-65` signature in the browser (`@noble/post-quantum`) and verify it natively on-chain via Stellar Protocol 30 `env.crypto().ml_dsa_65_verify` (full crypto & oracle parameters available under **`Protocol Specs`**).

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
-  ChevronDown,
   Clock,
   ExternalLink,
   Gavel,
@@ -18,7 +17,6 @@ import { MorphButton } from "../ui/MorphButton";
 import { RollingNumber } from "../ui/RollingNumber";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
 import { SlidingTabs } from "../ui/SlidingTabs";
-import { SmoothCollapse } from "../ui/SmoothCollapse";
 import { getAssetMeta } from "../../lib/assets";
 import {
   buildRangeLabels,
@@ -67,9 +65,9 @@ interface PredictMarketDetailProps {
 const REFUND_GRACE_SEC = 86_400;
 
 const DETAIL_TABS = [
-  { id: "rules" as const, label: "Rules & Resolution" },
-  { id: "tape" as const, label: "Live On-Chain Tape" },
-  { id: "position" as const, label: "Your Position" },
+  { id: "rules" as const, label: "Rules" },
+  { id: "tape" as const, label: "Activity" },
+  { id: "position" as const, label: "My Bets" },
 ];
 
 function formatSettlementTimestamp(epochSec: number): string {
@@ -118,7 +116,6 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   const [betInput, setBetInput] = useState<string>("25");
   const [betTouched, setBetTouched] = useState<boolean>(false);
   const [detailTab, setDetailTab] = useState<"rules" | "tape" | "position">("rules");
-  const [rulesAccordionOpen, setRulesAccordionOpen] = useState<boolean>(false);
   const [scrubReadout, setScrubReadout] = useState<StrikeScrubReadout | null>(null);
   const [tape, setTape] = useState<OnChainTapeItem[]>([]);
   const [tapeLoading, setTapeLoading] = useState<boolean>(false);
@@ -282,11 +279,11 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
         </button>
 
         <div className="row-inline mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
-          <span className="tag tag-neutral">Market #{marketId}</span>
+          <span>#{marketId}</span>
           <span>·</span>
-          <span>{kind === 0 ? "Up / Down" : kind === 1 ? "Price Range" : "Bonded Event"}</span>
+          <span>{kind === 0 ? "Up / Down" : kind === 1 ? "Price Range" : "Yes / No Event"}</span>
           <span>·</span>
-          <span>Ends {formatSettlementTimestamp(expiry)}</span>
+          <span>Closes {formatSettlementTimestamp(expiry)}</span>
         </div>
       </div>
 
@@ -345,10 +342,10 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                 </p>
                 <div className="verdict-sub mono">
                   {scrubReadout
-                    ? `${scrubReadout.timeLabel} · Reflector SEP-40`
+                    ? `${scrubReadout.timeLabel} · Live Feed`
                     : kind !== 2
-                    ? `${market.asset} live multi-oracle spot`
-                    : "Leading implied odds"}
+                    ? `Live ${market.asset} price`
+                    : "Current odds"}
                 </div>
               </div>
             </div>
@@ -365,20 +362,20 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
               <div className="pq-pipeline" style={{ borderTop: "none", paddingTop: 0, marginBottom: "14px" }}>
                 <div className={`pq-stage ${!expired ? "pq-stage--active" : ""}`}>
                   <span className="pq-stage__num mono">01</span>
-                  <span className="pq-stage__title">Open Betting</span>
+                  <span className="pq-stage__title">Betting Open</span>
                   <span className="pq-stage__sub mono">{step1 ? "Closed" : formatCountdown(remaining)}</span>
                 </div>
                 <div className={`pq-stage ${expired && !market.proposal_active && !market.resolved ? "pq-stage--active" : ""}`}>
                   <span className="pq-stage__num mono">02</span>
-                  <span className="pq-stage__title">Bonded Proposal</span>
+                  <span className="pq-stage__title">Result Proposed</span>
                   <span className="pq-stage__sub mono">{step2 ? "Posted" : `${bondAmountXlm} XLM bond`}</span>
                 </div>
                 <div className={`pq-stage ${step3 === "active" || step3 === "disputed" ? "pq-stage--active" : ""}`}>
                   <span className="pq-stage__num mono">03</span>
-                  <span className="pq-stage__title">{market.disputed ? "PQ Dispute" : "Challenge Window"}</span>
+                  <span className="pq-stage__title">{market.disputed ? "In Dispute" : "Dispute Window"}</span>
                   <span className="pq-stage__sub mono">
                     {market.disputed
-                      ? "2-of-3 ML-DSA-65"
+                      ? "2-of-3 Referees"
                       : challengeRemaining > 0
                       ? formatCountdown(challengeRemaining)
                       : `${challengeWindowSec}s window`}
@@ -386,8 +383,8 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                 </div>
                 <div className={`pq-stage ${step4 ? "pq-stage--active" : ""}`}>
                   <span className="pq-stage__num mono">04</span>
-                  <span className="pq-stage__title">Final Settlement</span>
-                  <span className="pq-stage__sub mono">{step4 ? "Claimable" : "Permissionless"}</span>
+                  <span className="pq-stage__title">Payouts Live</span>
+                  <span className="pq-stage__sub mono">{step4 ? "Claimable" : "Automatic"}</span>
                 </div>
               </div>
             )}
@@ -395,7 +392,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
             {/* Interactive Outcome Board */}
             <div style={{ marginTop: "18px" }}>
               <div className="ledger-cell-label" style={{ marginBottom: "8px" }}>
-                {kind === 1 ? "Settlement Price Buckets (Click to Select)" : "Market Outcomes"}
+                {kind === 1 ? "Pick a Price Range" : "Pick an Outcome"}
               </div>
               {kind === 1 || Number(market.outcome_count) > 2 ? (
                 <RangeHistogram
@@ -463,32 +460,32 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
             {detailTab === "rules" && (
               <div className="kv-list">
                 <div className="kv-row">
-                  <span className="kv-label">Settlement Rule</span>
+                  <span className="kv-label">How It Settles</span>
                   <span className="kv-val" style={{ maxWidth: "420px" }}>
                     {kind === 0
-                      ? `Resolves ${labels[0]} if guarded median(${market.asset}) ≥ ${formatSmartUsdE7(
+                      ? `Pays ${labels[0]} if live ${market.asset} price is at or above ${formatSmartUsdE7(
                           market.thresholds_e7[0] ?? 0n
-                        )} at expiry; else ${labels[1]}.`
+                        )} at close; otherwise ${labels[1]}.`
                       : kind === 1
-                      ? `Resolves into the bucket containing guarded median(${market.asset}) at expiry.`
-                      : `Permissionless ${bondAmountXlm} XLM bonded proposal + ${challengeWindowSec}s challenge window. Disputed cases settle via 2-of-3 Protocol 30 ML-DSA-65 referees.`}
+                      ? `Pays the price range containing live ${market.asset} price at close.`
+                      : `Anyone posts the result with a ${bondAmountXlm} XLM bond (${challengeWindowSec}s dispute window). Disputed results settle via 2-of-3 ML-DSA-65 referees.`}
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Expiry Timestamp</span>
+                  <span className="kv-label">Closes At</span>
                   <span className="kv-val mono">{formatSettlementTimestamp(expiry)}</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Parimutuel Fee Split</span>
-                  <span className="kv-val mono">1.00% (80% Earn Pool LPs · 20% Reserve)</span>
+                  <span className="kv-label">Pool Fee</span>
+                  <span className="kv-val mono">1.00% (80% to Earn Pool LPs)</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Emergency Refund Guarantee</span>
-                  <span className="kv-val">100% net stake refundable if unresolved 24h past expiry</span>
+                  <span className="kv-label">Safety Refund</span>
+                  <span className="kv-val">100% refundable if unsettled 24h after close</span>
                 </div>
                 {poolConfig && (
                   <div className="kv-row">
-                    <span className="kv-label">Verified On-Chain Contracts</span>
+                    <span className="kv-label">Contracts</span>
                     <span className="row-inline">
                       <a
                         href={`${EXPLORER_CONTRACT_BASE}${contractId}`}
@@ -566,26 +563,30 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                               {formatRelativeAge(item.tsSec, nowSec)}
                             </td>
                             <td>
-                              <span
-                                className={`tag ${
-                                  item.method.includes("claim") || item.method.includes("buy")
-                                    ? "tag-long"
-                                    : item.method.includes("sell")
-                                    ? "tag-short"
-                                    : item.muxId !== undefined
-                                    ? "tag-pq"
-                                    : "tag-neutral"
-                                }`}
-                              >
-                                {item.method === "bet_prediction"
-                                  ? `BET #${item.marketId ?? marketId}${
-                                      item.outcome !== undefined && item.marketId === marketId
-                                        ? ` · ${labels[item.outcome] ?? `#${item.outcome + 1}`}`
-                                        : ""
-                                    }`
-                                  : item.method === "deposit_lp_muxed"
-                                  ? `LP MUX #${item.muxId?.toString() ?? ""}`
-                                  : item.method.replace(/_/g, " ").toUpperCase()}
+                              <span className="tape-action">
+                                <span
+                                  className={`tape-dot ${
+                                    item.method.includes("claim") || item.method.includes("buy")
+                                      ? "tape-dot--long"
+                                      : item.method.includes("sell")
+                                      ? "tape-dot--short"
+                                      : item.muxId !== undefined
+                                      ? "tape-dot--pq"
+                                      : "tape-dot--neutral"
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {item.method === "bet_prediction"
+                                    ? `Bet #${item.marketId ?? marketId}${
+                                        item.outcome !== undefined && item.marketId === marketId
+                                          ? ` · ${labels[item.outcome] ?? `#${item.outcome + 1}`}`
+                                          : ""
+                                      }`
+                                    : item.method === "deposit_lp_muxed"
+                                    ? `Earn Deposit #${item.muxId?.toString() ?? ""}`
+                                    : item.method.replace(/_/g, " ")}
+                                </span>
                               </span>
                             </td>
                             <td className="num">{formatXlm(item.amountStroops, 2)} XLM</td>
@@ -745,8 +746,8 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       variant="primary"
                       size="lg"
                       pending={busy === "Resolve Price Market"}
-                      pendingLabel="Settling via Oracles…"
-                      label="Resolve via Live Oracles"
+                      pendingLabel="Settling Market…"
+                      label="Settle Market"
                       icon={<Gavel size={15} aria-hidden="true" />}
                       disabled={Boolean(busy) || refundWindowOpen}
                       onClick={() => onResolvePrice(marketId)}
@@ -779,7 +780,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         size="lg"
                         pending={busy === "Propose Outcome"}
                         pendingLabel="Posting Bond…"
-                        label={`Propose (${bondAmountXlm} XLM Bond)`}
+                        label={`Propose Winner (${bondAmountXlm} XLM bond)`}
                         icon={<Gavel size={15} aria-hidden="true" />}
                         disabled={Boolean(busy) || refundWindowOpen}
                         onClick={() => onProposeOutcome(marketId, selectedOutcome)}
@@ -843,7 +844,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         size="lg"
                         pending={busy === "Finalize Outcome"}
                         pendingLabel="Finalizing…"
-                        label="Finalize Unchallenged Outcome"
+                        label="Finalize Winner"
                         icon={<CheckCircle2 size={15} aria-hidden="true" />}
                         disabled={Boolean(busy)}
                         onClick={() => onFinalizeOutcome(marketId)}
@@ -955,35 +956,6 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                     </div>
                   )}
 
-                  {/* Collapsible Resolution Rules Summary (Kalshi/Polymarket style) */}
-                  <div>
-                    <button
-                      type="button"
-                      className="disclosure-bar interactive"
-                      aria-expanded={rulesAccordionOpen}
-                      onClick={() => setRulesAccordionOpen((v) => !v)}
-                    >
-                      <span>Resolution rules &amp; oracle source</span>
-                      <ChevronDown
-                        size={13}
-                        style={{
-                          transform: rulesAccordionOpen ? "rotate(180deg)" : "none",
-                          transition: "transform 200ms var(--ease-out)",
-                        }}
-                        aria-hidden="true"
-                      />
-                    </button>
-                    <SmoothCollapse open={rulesAccordionOpen}>
-                      <p className="prose-note" style={{ fontSize: "12px", paddingTop: "8px" }}>
-                        {kind === 2
-                          ? `Permissionless ${bondAmountXlm} XLM bond + ${challengeWindowSec}s challenge window. Disputed outcomes settle via 2-of-3 Protocol 30 ML-DSA-65 referees. Full refund unlocks 24h after expiry if unresolved.`
-                          : `Settles permissionlessly from Stellar Reflector ${
-                              market.asset === "BTC" || market.asset === "ETH" ? "+ RedStone " : ""
-                            }guarded median at expiry. Full refund unlocks 24h past expiry if unsettled.`}
-                      </p>
-                    </SmoothCollapse>
-                  </div>
-
                   {Boolean(poolConfig?.paused) && (
                     <div className="field-error" role="alert">
                       Protocol betting is temporarily paused.
@@ -992,11 +964,11 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
 
                   <MorphButton
                     type="submit"
-                    variant="primary"
+                    variant={labels.length === 2 ? (selectedOutcome === 0 ? "long" : "short") : "primary"}
                     size="lg"
                     pending={busy === "Place Bet"}
-                    pendingLabel="Submitting Bet…"
-                    label={`Stake ${parsedBet.ok ? parsedBet.value : 0} XLM on ${labels[selectedOutcome] ?? "Outcome"}`}
+                    pendingLabel="Placing Bet…"
+                    label={`Bet ${parsedBet.ok ? parsedBet.value : 0} XLM on ${labels[selectedOutcome] ?? "Outcome"}`}
                     disabled={
                       Boolean(busy) ||
                       Boolean(poolConfig?.paused) ||
@@ -1008,8 +980,8 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
               )}
             </div>
             <div className="ticket-tray-footer">
-              <span>1.0% fee → Shared Earn Pool</span>
-              <span>0-stroop conservation</span>
+              <span>1% fee to LPs</span>
+              <span>100% pool-backed</span>
             </div>
           </div>
         </aside>

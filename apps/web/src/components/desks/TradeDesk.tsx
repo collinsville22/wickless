@@ -76,14 +76,14 @@ interface TradeDeskProps {
 }
 
 const CHART_MODE_OPTIONS = [
-  { value: "live" as const, label: "Live Price" },
-  { value: "wick" as const, label: "Wick Replay" },
+  { value: "live" as const, label: "Live Chart" },
+  { value: "wick" as const, label: "Flash Crash Sim" },
 ];
 
 const INTEL_TABS = [
-  { id: "payoff" as const, label: "Payoff Matrix" },
-  { id: "risk" as const, label: "Pool Risk & Depth" },
-  { id: "tape" as const, label: "Live On-Chain Tape" },
+  { id: "payoff" as const, label: "vs. 5x Perps" },
+  { id: "risk" as const, label: "Pool Safety" },
+  { id: "tape" as const, label: "Recent Trades" },
 ];
 
 export const TradeDesk: React.FC<TradeDeskProps> = ({
@@ -361,7 +361,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
       const fee = (amountStroops * feeBps) / BPS_DENOM;
       const net = amountStroops - fee;
       const estShares = computeMintShares(net, activeBucket.total_shares, activeBucket.bucket_xlm);
-      return `${formatXlm(estShares, 2)} sh`;
+      return `${formatXlm(estShares, 2)} ${activeBucket.name}`;
     }
     const gross = computeRedeemAssets(amountStroops, activeBucket.total_shares, activeBucket.bucket_xlm);
     const fee = (gross * feeBps) / BPS_DENOM;
@@ -472,7 +472,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                       onClick={onOpenLibrary}
                     >
                       <Plus size={12} aria-hidden="true" />
-                      <span>Launch</span>
+                      <span>All 20 Assets</span>
                       <span className="kbd">/</span>
                     </button>
                   </div>
@@ -483,7 +483,13 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     {scrubReadout && chartMode === "live" ? (
                       <RollingNumber value={formatSmartUsdNumber(scrubReadout.priceUsd)} />
                     ) : (
-                      <RollingNumber value={sharePriceXlm.toFixed(4)} unit="XLM / sh" />
+                      <RollingNumber
+                        value={
+                          activeQuote
+                            ? formatSmartUsdE7(activeQuote.median_price_e7)
+                            : formatSmartUsdE7(activeBucket.last_price_e7)
+                        }
+                      />
                     )}
                   </p>
                   <div className="verdict-sub kpi-sub mono">
@@ -495,14 +501,13 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                           {scrubReadout.deltaPct.toFixed(2)}%
                         </span>
                         {scrubReadout.emaUsd !== null
-                          ? ` · EMA ${formatSmartUsdNumber(scrubReadout.emaUsd)}`
+                          ? ` · Guard ${formatSmartUsdNumber(scrubReadout.emaUsd)}`
                           : ""}
                       </span>
                     ) : (
                       <>
-                        <span>
-                          {activeBucket.asset}{" "}
-                          {activeQuote ? formatSmartUsdE7(activeQuote.median_price_e7) : "—"} · EMA{" "}
+                        <span title="1 share price in XLM and 300s EMA Wick Guard reference">
+                          Share price {sharePriceXlm.toFixed(4)} XLM · Guard{" "}
                           {formatSmartUsdE7(activeBucket.ema_price_e7)}
                         </span>
                         <button
@@ -510,7 +515,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                           className="tray-link-btn interactive"
                           disabled={Boolean(busy)}
                           onClick={() => onSyncToken(Number(activeBucket.id))}
-                          title="Permissionlessly sync bucket NAV and 300s EMA on-chain"
+                          title="Permissionlessly sync token NAV and 300s EMA on-chain"
                         >
                           <RefreshCw
                             size={11}
@@ -553,17 +558,17 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
 
               <div className="ledger-grid" style={{ marginTop: "18px" }}>
                 <div>
-                  <div className="ledger-cell-label">Bucket Backing</div>
+                  <div className="ledger-cell-label">Token Pool</div>
                   <div className="ledger-cell-val mono">{formatXlm(activeBucket.bucket_xlm)} XLM</div>
                 </div>
                 <div>
-                  <div className="ledger-cell-label">Pool Cap Share</div>
-                  <div className="ledger-cell-val mono">{bucketCapSharePct.toFixed(1)}% of 80% cap</div>
+                  <div className="ledger-cell-label">Capacity Used</div>
+                  <div className="ledger-cell-val mono">{bucketCapSharePct.toFixed(1)}% of limit</div>
                 </div>
-                <div>
-                  <div className="ledger-cell-label">Rebalances / Fees</div>
+                <div title={`${activeBucket.rebalance_count} automatic on-chain rebalances`}>
+                  <div className="ledger-cell-label">Fees Earned</div>
                   <div className="ledger-cell-val mono">
-                    {activeBucket.rebalance_count} · {formatXlm(activeBucket.cumulative_fees_xlm, 2)} XLM
+                    {formatXlm(activeBucket.cumulative_fees_xlm, 2)} XLM
                   </div>
                 </div>
               </div>
@@ -574,18 +579,18 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               <div className="pos-strip tray-enter" role="region" aria-label={`Your ${activeBucket.name} position`}>
                 <div className="pos-strip__metrics mono">
                   <div>
-                    <div className="ledger-cell-label">Your {activeBucket.name}</div>
+                    <div className="ledger-cell-label">Your Position</div>
                     <div style={{ fontWeight: 560, fontSize: "14px", marginTop: "2px" }}>
                       {formatXlm(userPosValueXlm, 2)} XLM{" "}
                       <span style={{ color: "var(--ink-muted)", fontSize: "12px" }}>
-                        ({formatXlm(userShares, 2)} sh)
+                        ({formatXlm(userShares, 2)} {activeBucket.name})
                       </span>
                     </div>
                   </div>
                   <div>
-                    <div className="ledger-cell-label">Liquidation</div>
+                    <div className="ledger-cell-label">Liq. Price</div>
                     <div className="text-long" style={{ fontWeight: 560, fontSize: "13px", marginTop: "2px" }}>
-                      NONE
+                      Never
                     </div>
                   </div>
                 </div>
@@ -665,10 +670,10 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                       <thead>
                         <tr>
                           <th>{activeBucket.asset} Move</th>
-                          <th className="num">WICKLESS (1s Wick)</th>
-                          <th className="num">Gradual</th>
+                          <th className="num">WICKLESS (1s Crash)</th>
+                          <th className="num">Slow Move</th>
                           <th className="num">Classic 5x Perp</th>
-                          <th className="num">Edge</th>
+                          <th className="num">You Save</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -702,7 +707,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     </table>
                   </div>
                   <p className="prose-note mono" style={{ marginTop: "10px", fontSize: "11.5px" }}>
-                    Modeled on {payoffRows[0]?.notionalXlm.toFixed(0) ?? "100"} XLM · Exact Soroban 500 bps/s slew clamp &amp; 1% residual floor.
+                    Based on {payoffRows[0]?.notionalXlm.toFixed(0) ?? "100"} XLM · Enforced on-chain by 5%/sec wick cap &amp; 1% floor.
                   </p>
                 </div>
               )}
@@ -710,29 +715,29 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               {intelTab === "risk" && (
                 <div className="kv-list">
                   <div className="kv-row">
-                    <span className="kv-label">Bucket Exposure / Share of 80% Cap</span>
+                    <span className="kv-label">Token Pool Exposure</span>
                     <span className="kv-val mono">
-                      {formatXlm(activeBucketExp, 1)} XLM ({bucketCapSharePct.toFixed(1)}%)
+                      {formatXlm(activeBucketExp, 1)} XLM ({bucketCapSharePct.toFixed(1)}% of 80% cap)
                     </span>
                   </div>
                   <div className="kv-row">
-                    <span className="kv-label">Effective Pool Leverage</span>
+                    <span className="kv-label">Effective Leverage</span>
                     <span className="kv-val mono">
                       {effectiveLeverageAbs(activeBucket.target_lev, activeBucket.is_coin_margined).toString()}x
                       {activeBucket.is_coin_margined ? " (Coin-margined XLM)" : " (USD-quoted)"}
                     </span>
                   </div>
                   <div className="kv-row">
-                    <span className="kv-label">Max Single Buy Order Now</span>
+                    <span className="kv-label">Max Buy Order Now</span>
                     <span className="kv-val mono">
                       {maxBuyCapXlm !== null ? `${formatXlm(maxBuyCapXlm, 1)} XLM` : "—"}
                     </span>
                   </div>
                   <div className="kv-row">
-                    <span className="kv-label">Live Oracle Spread / Freshness</span>
+                    <span className="kv-label">Price Feeds</span>
                     <span className="kv-val mono">
                       {activeQuote
-                        ? `${activeQuote.sources_used} feeds · ${activeQuote.spread_bps.toString()} bps · ${formatRelativeAge(
+                        ? `${activeQuote.sources_used} feeds · ${(Number(activeQuote.spread_bps) / 100).toFixed(2)}% spread · ${formatRelativeAge(
                             Number(activeQuote.latest_ts),
                             nowSec
                           )}`
@@ -740,8 +745,8 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     </span>
                   </div>
                   <div className="kv-row">
-                    <span className="kv-label">Circuit Breakers</span>
-                    <span className="kv-val mono">500 bps/s slew · 300s EMA · 8% / 10m pause</span>
+                    <span className="kv-label">Safety Guards</span>
+                    <span className="kv-val mono">5%/s wick cap · 5m EMA · 8% drawdown pause</span>
                   </div>
                 </div>
               )}
@@ -779,26 +784,34 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                                   {formatRelativeAge(item.tsSec, nowSec)}
                                 </td>
                                 <td>
-                                  <span
-                                    className={`tag ${
-                                      item.method === "buy_token" || item.method === "claim_prediction"
-                                        ? "tag-long"
+                                  <span className="tape-action">
+                                    <span
+                                      className={`tape-dot ${
+                                        item.method === "buy_token" || item.method === "claim_prediction"
+                                          ? "tape-dot--long"
+                                          : item.method === "sell_token"
+                                          ? "tape-dot--short"
+                                          : item.muxId !== undefined
+                                          ? "tape-dot--pq"
+                                          : "tape-dot--neutral"
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                    <span>
+                                      {item.method === "buy_token"
+                                        ? `Buy ${bName}`
                                         : item.method === "sell_token"
-                                        ? "tag-short"
-                                        : item.muxId !== undefined
-                                        ? "tag-pq"
-                                        : "tag-neutral"
-                                    }`}
-                                  >
-                                    {item.method === "buy_token"
-                                      ? `BUY ${bName}`
-                                      : item.method === "sell_token"
-                                      ? `SELL ${bName}`
-                                      : item.method === "deposit_lp_muxed"
-                                      ? `LP MUX #${item.muxId?.toString() ?? ""}`
-                                      : item.method === "bet_prediction"
-                                      ? `BET #${item.marketId ?? ""}`
-                                      : item.method.replace(/_/g, " ").toUpperCase()}
+                                        ? `Sell ${bName}`
+                                        : item.method === "deposit_lp_muxed"
+                                        ? `Earn Deposit #${item.muxId?.toString() ?? ""}`
+                                        : item.method === "deposit_lp"
+                                        ? "Earn Deposit"
+                                        : item.method === "withdraw_lp"
+                                        ? "Earn Withdraw"
+                                        : item.method === "bet_prediction"
+                                        ? `Bet #${item.marketId ?? ""}`
+                                        : item.method.replace(/_/g, " ")}
+                                    </span>
                                   </span>
                                 </td>
                                 <td className="num">{formatXlm(item.amountStroops, 2)} XLM</td>
@@ -845,14 +858,14 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
             <div className={`amount-box ${ticketError ? "invalid" : ""}`}>
               <div className="amount-box-top">
                 <label htmlFor="trade-amount-input">
-                  {side === "buy" ? "Order Size" : "Shares to Redeem"}
+                  {side === "buy" ? "You Pay" : "You Sell"}
                 </label>
                 <span className="mono">
                   {side === "buy"
                     ? userXlmBalance !== null
                       ? `Bal ${formatXlm(userXlmBalance, 1)} XLM`
-                      : "Auto-funded on click"
-                    : `Owned ${formatXlm(userShares, 2)} sh`}
+                      : "Demo auto-funded"
+                    : `Owned ${formatXlm(userShares, 2)} ${activeBucket?.name ?? ""}`}
                 </span>
               </div>
               <div className="amount-input-row">
@@ -868,7 +881,9 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                   aria-invalid={Boolean(ticketError)}
                   aria-describedby={ticketError ? "trade-amount-err" : undefined}
                 />
-                <span className="amount-suffix">{side === "buy" ? "XLM" : "SHARES"}</span>
+                <span className="amount-suffix">
+                  {side === "buy" ? "XLM" : activeBucket?.name ?? "TOKEN"}
+                </span>
               </div>
             </div>
 
@@ -905,13 +920,13 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                 <span className="kv-label">{side === "buy" ? "Est. Receive" : "Est. Payout"}</span>
                 <span className="kv-val mono">{estOutputStr}</span>
               </div>
-              <div className="kv-row">
-                <span className="kv-label">Execution Fee (80% LPs)</span>
+              <div className="kv-row" title="80% of fees go directly to Earn Pool LPs">
+                <span className="kv-label">Fee</span>
                 <span className="kv-val mono">{(Number(feeBps) / 100).toFixed(2)}%</span>
               </div>
               {side === "buy" && maxBuyCapXlm !== null && (
-                <div className="kv-row">
-                  <span className="kv-label">Max Order (80% Cap)</span>
+                <div className="kv-row" title="Maximum single buy within the protocol 80% exposure cap">
+                  <span className="kv-label">Pool Limit</span>
                   <span className="kv-val mono">{formatXlm(maxBuyCapXlm, 1)} XLM</span>
                 </div>
               )}
@@ -925,18 +940,18 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                 <Lock size={12} aria-hidden="true" />
                 <span>
                   {pqKeyMismatch
-                    ? "PQ Vault key mismatch — unlock from the browser that armed this vault."
-                    : "PQ Vault armed — Sell auto-signs ML-DSA-65 proof."}
+                    ? "Vault key mismatch — unlock from the browser that enabled this lock."
+                    : "Vault locked — Sell auto-signs your quantum key."}
                 </span>
               </div>
             )}
 
             <MorphButton
               type="submit"
-              variant="primary"
+              variant={side === "buy" ? "long" : "short"}
               size="lg"
               pending={busy === "Buy Token" || busy === "Sell Token"}
-              pendingLabel={side === "buy" ? "Executing on Testnet…" : "Settling to XLM…"}
+              pendingLabel={side === "buy" ? "Buying on Testnet…" : "Selling to XLM…"}
               label={
                 side === "buy"
                   ? `Buy ${activeBucket?.name ?? "Token"}`
@@ -960,7 +975,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
           </form>
 
           <div className="ticket-tray-footer">
-            <span>Zero liquidation · 500 bps/s guard</span>
+            <span>No liquidations · Flash-wick guard</span>
             <button
               type="button"
               className="tray-link-btn interactive"
@@ -968,7 +983,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               onClick={onTryLiveTrade}
             >
               <Play size={10} aria-hidden="true" />
-              <span>{busy === "Try Live Trade" ? "Executing…" : "1-Click Live Trade"}</span>
+              <span>{busy === "Try Live Trade" ? "Executing…" : "Try Sample Trade"}</span>
             </button>
           </div>
         </div>

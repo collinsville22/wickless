@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, ExternalLink, KeyRound, Lock, ShieldAlert, 
 import { MorphButton } from "../ui/MorphButton";
 import { RollingNumber } from "../ui/RollingNumber";
 import { SmoothCollapse } from "../ui/SmoothCollapse";
-import { formatCountdown, formatXlm, middleTruncate } from "../../lib/format";
+import { formatCountdown, formatXlm } from "../../lib/format";
 import {
   bytesEqual,
   EXPLORER_CONTRACT_BASE,
@@ -121,13 +121,13 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
 
               <div>
                 <h1 className="verdict-title">
-                  <span>Post-Quantum Vault Lock</span>
+                  <span>Quantum Vault Lock</span>
                   <span className={`tag ${isLocked ? "tag-pq" : "tag-neutral"}`}>
-                    {isLocked ? "Armed (ML-DSA-65)" : "Unlocked"}
+                    {isLocked ? "Protected" : "Off"}
                   </span>
                 </h1>
                 <p className="verdict-sub">
-                  Optional NIST FIPS 204 ML-DSA-65 withdrawal guard verified natively on Stellar Protocol 30 (CAP-0087).
+                  Optional quantum-safe 2FA lock for your funds. When on, withdrawals and token sales require your browser&apos;s NIST ML-DSA-65 key.
                 </p>
               </div>
             </div>
@@ -148,77 +148,76 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
 
           <div className="ledger-grid">
             <div>
-              <div className="ledger-cell-label">On-Chain Key ID</div>
+              <div className="ledger-cell-label">Vault Key</div>
               <div className="ledger-cell-val mono" style={{ fontSize: "13px" }}>
                 {onChainFingerprint}
               </div>
             </div>
             <div>
-              <div className="ledger-cell-label">On-Chain Nonce</div>
+              <div className="ledger-cell-label">Signed Exits</div>
               <div className="ledger-cell-val">
                 <RollingNumber value={pqLock ? pqLock.nonce.toString() : "0"} splitDecimals={false} />
               </div>
             </div>
             <div>
-              <div className="ledger-cell-label">Browser Key Sync</div>
+              <div className="ledger-cell-label">This Device</div>
               <div
                 className={`ledger-cell-val ${isLocked && keyMatchesOnChain ? "text-long" : ""}`}
                 style={{ fontSize: "13px" }}
               >
                 {isLocked
                   ? keyMatchesOnChain
-                    ? "Matched ✓"
-                    : "Mismatch"
+                    ? "Key matched"
+                    : "Key mismatch"
                   : localPqPk
-                  ? "Ready locally"
-                  : "Generates on Arm"}
+                  ? "Ready"
+                  : "Creates on enable"}
               </div>
             </div>
           </div>
 
-          {/* 4-Stage Native Protocol 30 Cryptographic Pipeline */}
-          <div className="pq-pipeline" style={{ marginTop: "18px" }} aria-label="ML-DSA-65 verification flow">
+          {/* 4-Stage Ground-Integrated Verification Pipeline */}
+          <div className="pq-pipeline" style={{ marginTop: "18px" }} aria-label="Quantum vault verification steps">
             <div className={`pq-stage ${isLocked ? "pq-stage--active" : ""}`}>
               <span className="pq-stage__num mono">01</span>
-              <span className="pq-stage__title">Local Keypair</span>
-              <span className="pq-stage__sub mono">1,952 B PK</span>
+              <span className="pq-stage__title">Create Key</span>
+              <span className="pq-stage__sub mono">Stays in browser</span>
             </div>
             <div className={`pq-stage ${isLocked ? "pq-stage--active" : ""}`}>
               <span className="pq-stage__num mono">02</span>
-              <span className="pq-stage__title">Domain Sign</span>
-              <span className="pq-stage__sub mono">3,309 B Sig</span>
+              <span className="pq-stage__title">Auto-Sign</span>
+              <span className="pq-stage__sub mono">On every exit</span>
             </div>
             <div className={`pq-stage ${isLocked ? "pq-stage--active" : ""}`}>
               <span className="pq-stage__num mono">03</span>
-              <span className="pq-stage__title">Host Verify</span>
-              <span className="pq-stage__sub mono">ml_dsa_65_verify</span>
+              <span className="pq-stage__title">On-Chain Check</span>
+              <span className="pq-stage__sub mono">Protocol 30 native</span>
             </div>
             <div className="pq-stage">
               <span className="pq-stage__num mono">04</span>
-              <span className="pq-stage__title">Nonce + Settle</span>
+              <span className="pq-stage__title">Funds Released</span>
               <span className="pq-stage__sub mono">Replay-proof</span>
             </div>
           </div>
         </section>
 
-        {/* Integrated On-Chain Refusal Strip (Hairline Subsection, Zero Extra Box) */}
-        <section className="stage-section" aria-label="Verify on-chain enforcement">
+        {/* Integrated On-Chain Security Test Strip */}
+        <section className="stage-section" aria-label="Test on-chain security live">
           <div className="row-between" style={{ marginBottom: "8px" }}>
             <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 560 }}>
-              Verify On-Chain Refusals
+              Test Security Live
             </h2>
-            <span className="tag tag-neutral">Real Testnet Rejections</span>
           </div>
           <p className="prose-note" style={{ marginBottom: "14px" }}>
-            Trigger live Soroban contract rejections to confirm guardrails are enforced inside WASM, not just UI buttons.
+            Send real Testnet transactions designed to fail and watch the Stellar smart contract block them on-chain.
           </p>
           <div className="row-inline">
             <MorphButton
               variant="refusal"
               size="md"
               pending={busy === "Test On-Chain Refusal"}
-              pendingLabel="Verifying #15…"
-              label="Unsigned Withdraw Refusal (#15)"
+              pendingLabel="Testing block…"
+              label="Test Blocked Withdrawal"
               icon={<ShieldAlert size={14} aria-hidden="true" />}
               disabled={Boolean(busy)}
               onClick={onTestUnsignedRefusal}
@@ -227,8 +226,8 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
               variant="refusal"
               size="md"
               pending={busy === "Test Cap Refusal"}
-              pendingLabel="Verifying #8…"
-              label="80% Exposure Cap Refusal (#8)"
+              pendingLabel="Testing cap…"
+              label="Test Max-Cap Block"
               icon={<ShieldAlert size={14} aria-hidden="true" />}
               disabled={Boolean(busy)}
               onClick={onTestCapRefusal}
@@ -236,8 +235,8 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
           </div>
         </section>
 
-        {/* Collapsed 1-Line Protocol Guardrails Summary -> SmoothCollapse get_config() */}
-        <section aria-label="Live protocol guardrails configuration">
+        {/* Collapsed 1-Line Protocol Health Summary -> SmoothCollapse Protocol Specs */}
+        <section aria-label="Live protocol health and specifications">
           <button
             type="button"
             className="disclosure-bar interactive"
@@ -253,15 +252,15 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                 {poolConfig?.paused
                   ? "Protocol Paused"
                   : anomalyActive
-                  ? `Anomaly Cooldown (${formatCountdown(anomalyRemaining)})`
-                  : "All Guardrails Nominal"}
+                  ? `Cooldown Active (${formatCountdown(anomalyRemaining)})`
+                  : "System Healthy"}
               </span>
               <span className="mono" style={{ color: "var(--ink-muted)" }}>
-                · {drawdownPct.toFixed(2)}% / 8% 10m drawdown · 4 Oracles
+                · {drawdownPct.toFixed(2)}% drawdown · 4 Price Feeds
               </span>
             </span>
             <span className="row-inline" style={{ gap: "4px" }}>
-              <span>Inspect get_config</span>
+              <span>Protocol Specs</span>
               <ChevronDown
                 size={13}
                 style={{
@@ -277,7 +276,15 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
             <div className="panel" style={{ marginTop: "10px" }}>
               <div className="kv-list">
                 <div className="kv-row">
-                  <span className="kv-label">10m Anomaly Circuit-Breaker</span>
+                  <span className="kv-label">Algorithm</span>
+                  <span className="kv-val mono">NIST FIPS 204 ML-DSA-65 (1,952 B PK · 3,309 B Sig · CAP-0087)</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Host Function</span>
+                  <span className="kv-val mono">env.crypto().ml_dsa_65_verify</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">10m Drawdown Limit</span>
                   <span className={`kv-val mono ${drawdownPct >= 5 ? "text-warn" : "text-long"}`}>
                     {drawdownPct.toFixed(2)}% / 8.00%
                   </span>
@@ -369,28 +376,28 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
         </section>
       </div>
 
-      {/* Right 35% Dimensional PQ Key Control Ticket (Deduplicated!) */}
-      <aside className="ticket-col" aria-label="Post-Quantum Vault controls">
+      {/* Right 35% Dimensional Vault Control Ticket */}
+      <aside className="ticket-col" aria-label="Quantum Vault controls">
         <div className="ticket-frame">
           <div className="ticket">
             <div>
               <div className="row-between" style={{ marginBottom: "6px" }}>
-                <span style={{ fontSize: "15px", fontWeight: 560 }}>PQ Key Control</span>
+                <span style={{ fontSize: "15px", fontWeight: 560 }}>Vault Protection</span>
                 <KeyRound size={15} className={isLocked ? "text-pq" : ""} aria-hidden="true" />
               </div>
               <p className="prose-note" style={{ fontSize: "13px" }}>
-                Arms native <span className="mono">ml_dsa_65_verify</span> on every withdrawal and leveraged token sale.
+                Requires your local quantum key before funds can leave your Earn Pool or Leveraged Tokens.
               </p>
             </div>
 
             <div className="kv-list">
               <div className="kv-row">
-                <span className="kv-label">Key / Signature Size</span>
-                <span className="kv-val mono">1,952 B / 3,309 B</span>
+                <span className="kv-label">Protects</span>
+                <span className="kv-val">LP Withdrawals &amp; Token Sales</span>
               </div>
               <div className="kv-row">
-                <span className="kv-label">Guarded Methods</span>
-                <span className="kv-val mono">withdraw_lp · sell_token</span>
+                <span className="kv-label">Standard</span>
+                <span className="kv-val mono">NIST ML-DSA-65</span>
               </div>
             </div>
 
@@ -399,19 +406,19 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                 variant="primary"
                 size="lg"
                 pending={busy === "Unlock PQ Vault"}
-                pendingLabel="Verifying ML-DSA-65…"
-                label="Sign & Unlock Vault"
+                pendingLabel="Verifying Key…"
+                label="Disable Vault Lock"
                 icon={<Unlock size={15} aria-hidden="true" />}
                 disabled={Boolean(busy) || !keyMatchesOnChain}
                 onClick={onUnlockPqVault}
               />
             ) : (
               <MorphButton
-                variant="primary"
+                variant="pq"
                 size="lg"
                 pending={busy === "Arm PQ Vault"}
-                pendingLabel="Arming Vault…"
-                label="Arm ML-DSA-65 Vault Lock"
+                pendingLabel="Enabling Lock…"
+                label="Enable Vault Lock"
                 icon={<Lock size={15} aria-hidden="true" />}
                 disabled={Boolean(busy)}
                 onClick={onEnablePqVault}
@@ -420,12 +427,12 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
 
             <div className="row-inline" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
               <ShieldCheck size={13} aria-hidden="true" />
-              <span>Private key stays in browser storage only.</span>
+              <span>Private key never leaves this browser.</span>
             </div>
           </div>
           <div className="ticket-tray-footer">
-            <span>NIST FIPS 204 · CAP-0087</span>
-            <span>Zero KYC</span>
+            <span>Quantum-safe (FIPS 204)</span>
+            <span>Non-custodial</span>
           </div>
         </div>
       </aside>

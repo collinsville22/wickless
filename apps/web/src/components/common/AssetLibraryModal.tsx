@@ -232,9 +232,9 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
         <div className="library-head">
           <div className="row-between">
             <div>
-              <strong style={{ fontSize: "15px", fontWeight: 560 }}>Token Library</strong>
+              <strong style={{ fontSize: "15px", fontWeight: 560 }}>Markets</strong>
               <span style={{ fontSize: "12px", color: "var(--ink-muted)", marginLeft: "8px" }}>
-                20 verified Stellar oracle feeds
+                20 live assets
               </span>
             </div>
             <button
@@ -308,18 +308,13 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                     <div className="library-asset-name">
                       <span>{item.symbol}</span>
                       <span style={{ fontWeight: 450, color: "var(--ink-secondary)" }}>{item.name}</span>
-                      {item.hasRedstone ? (
-                        <span className="tag tag-neutral">2 Feeds</span>
-                      ) : item.subtitle ? (
-                        <span className="tag tag-neutral">{item.subtitle}</span>
-                      ) : null}
                     </div>
                     <div className="library-asset-sub">
                       {item.hasRedstone
-                        ? "Reflector CEX + RedStone"
+                        ? "Crypto · Dual Feed"
                         : item.source === "fx"
-                        ? "Reflector FX SEP-40"
-                        : "Reflector CEX SEP-40"}
+                        ? "FX & Gold"
+                        : "Crypto"}
                     </div>
                   </div>
                 </div>
@@ -335,7 +330,11 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                     )}
                   </div>
                   <div className="library-price-sub">
-                    {q ? `${q.spread_bps.toString()} bps` : "Live Testnet"}
+                    {q
+                      ? q.spread_bps === 0n
+                        ? "Live"
+                        : `${(Number(q.spread_bps) / 100).toFixed(2)}% spread`
+                      : "Live"}
                   </div>
                 </div>
 
@@ -358,7 +357,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                       onClick={() => void executeRow(item)}
                     >
                       <Plus size={12} aria-hidden="true" />
-                      <span>{busy === "Launch Token" ? "Deploying…" : `Launch ${derivedSym}`}</span>
+                      <span>{busy === "Launch Token" ? "Creating…" : `Create ${derivedSym}`}</span>
                     </button>
                   )}
                 </div>

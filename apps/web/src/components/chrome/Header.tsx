@@ -217,16 +217,16 @@ export const Header: React.FC<HeaderProps> = ({
               {status === "loading" ? (
                 <span>Syncing…</span>
               ) : btcQuote ? (
-                <span>Testnet · {btcQuote.sources_used} Feeds</span>
+                <span>Testnet · Live</span>
               ) : (
                 <span>Offline</span>
               )}
             </button>
 
             {oracleOpen && (
-              <div className="oracle-popover" role="dialog" aria-label="Live Stellar oracle health">
+              <div className="oracle-popover" role="dialog" aria-label="Live Stellar price feeds">
                 <div className="row-between" style={{ fontSize: "12px" }}>
-                  <strong style={{ fontWeight: 560 }}>Live Oracles</strong>
+                  <strong style={{ fontWeight: 560 }}>Live Price Feeds</strong>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost interactive"
@@ -234,7 +234,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={onRefresh}
                   >
                     <RefreshCw size={12} className={refreshing ? "spin" : ""} aria-hidden="true" />
-                    <span>{refreshing ? "Syncing…" : "Sync"}</span>
+                    <span>{refreshing ? "Syncing…" : "Refresh"}</span>
                   </button>
                 </div>
                 <div>
@@ -248,7 +248,11 @@ export const Header: React.FC<HeaderProps> = ({
                             <div style={{ fontWeight: 560 }}>{sym}</div>
                             <div style={{ color: "var(--ink-muted)", fontSize: "11px" }}>
                               {q
-                                ? `${q.sources_used} ${q.sources_used === 1 ? "feed" : "feeds"} · ${q.spread_bps.toString()} bps`
+                                ? `${q.sources_used} ${q.sources_used === 1 ? "feed" : "feeds"}${
+                                    q.spread_bps > 0n
+                                      ? ` · ${(Number(q.spread_bps) / 100).toFixed(2)}% spread`
+                                      : ""
+                                  }`
                                 : "Pending"}
                             </div>
                           </div>
@@ -310,7 +314,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <>
                     <div className="row-between" style={{ fontSize: "12px" }}>
                       <span style={{ fontWeight: 560 }}>
-                        {wallet.mode === "freighter" ? "Freighter Wallet" : "Testnet Demo Sponsor"}
+                        {wallet.mode === "freighter" ? "Freighter Wallet" : "Demo Wallet (Testnet)"}
                       </span>
                       <span className="tag tag-neutral">
                         {walletXlm !== null ? `${formatXlm(walletXlm, 1)} XLM` : "…"}
@@ -359,7 +363,7 @@ export const Header: React.FC<HeaderProps> = ({
                               onSelectTab("earn");
                             }}
                           >
-                            <span style={{ fontWeight: 540 }}>Earn Pool LP</span>
+                            <span style={{ fontWeight: 540 }}>Earn Pool Deposit</span>
                             <span className="mono">{formatXlm(lpValXlm, 2)} XLM</span>
                           </button>
                         )}
@@ -404,7 +408,7 @@ export const Header: React.FC<HeaderProps> = ({
                             }}
                           >
                             <RefreshCw size={13} aria-hidden="true" />
-                            <span>Fresh 10k XLM Demo Account</span>
+                            <span>Reset Demo (10k XLM)</span>
                           </button>
                         </>
                       ) : (
@@ -417,7 +421,7 @@ export const Header: React.FC<HeaderProps> = ({
                             onConnectDemo();
                           }}
                         >
-                          <span>Switch to Demo Sponsor</span>
+                          <span>Switch to Demo Wallet</span>
                         </button>
                       )}
                       <button
@@ -436,7 +440,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <>
                     <p className="prose-note" style={{ fontSize: "12.5px" }}>
-                      Sign with Freighter (Testnet) or spin up an auto-funded Demo Sponsor account in one click.
+                      Connect Freighter or try instantly with a free 10,000 XLM Testnet demo wallet.
                     </p>
                     <button
                       type="button"
@@ -459,7 +463,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onConnectDemo();
                       }}
                     >
-                      <span>1-Click Demo Sponsor</span>
+                      <span>Try Demo (10k XLM)</span>
                     </button>
                   </>
                 )}

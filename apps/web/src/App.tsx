@@ -989,7 +989,7 @@ export default function App() {
 
         <footer className="footer">
           <div className="row-inline">
-            <span>WICKLESS · Protocol 30</span>
+            <span>WICKLESS · Stellar Testnet</span>
             <span>·</span>
             <a
               href={`${EXPLORER_CONTRACT_BASE}${CONTRACT_ID}`}

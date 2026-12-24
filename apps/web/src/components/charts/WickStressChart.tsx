@@ -19,15 +19,15 @@ interface ScenarioMeta {
 const SCENARIO_SPECS: Record<ScenarioId, ScenarioMeta> = {
   normal: {
     id: "normal",
-    longLabel: "±4%",
-    shortLabel: "±4%",
+    longLabel: "-4% Dip",
+    shortLabel: "+4% Pop",
     crashBps: 400,
     spotDeltaPct: [0, 0.8, 2.1, 1.2, -2.4, -4.0, -2.6, -0.7, 1.4, 2.8, 3.5],
     dtStepSec: [0, 2, 2, 2, 1, 2, 3, 6, 12, 15, 15],
   },
   wick18: {
     id: "wick18",
-    longLabel: "-18% Wick",
+    longLabel: "-18% Flash Crash",
     shortLabel: "+18% Squeeze",
     crashBps: 1800,
     spotDeltaPct: [0, 0.2, -0.4, -1.6, -18.0, -8.5, -2.2, -0.6, 0.5, 1.2, 1.8],
@@ -35,8 +35,8 @@ const SCENARIO_SPECS: Record<ScenarioId, ScenarioMeta> = {
   },
   cascade30: {
     id: "cascade30",
-    longLabel: "-30% Cascade",
-    shortLabel: "+30% Cascade",
+    longLabel: "-30% Crash",
+    shortLabel: "+30% Squeeze",
     crashBps: 3000,
     spotDeltaPct: [0, -0.6, -4.5, -16.0, -30.0, -21.5, -14.0, -8.8, -5.2, -3.0, -1.4],
     dtStepSec: [0, 2, 2, 2, 1, 2, 3, 6, 12, 15, 15],
@@ -249,7 +249,7 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--long)" stopOpacity="0.11" />
+            <stop offset="0%" stopColor="var(--long)" stopOpacity="0.055" />
             <stop offset="100%" stopColor="var(--long)" stopOpacity="0" />
           </linearGradient>
         </defs>
@@ -363,7 +363,7 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
         <div className="kv-list" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "8px" }}>
           <div className="kv-row">
             <span className="kv-label">
-              On-Chain Reference (+3x Long -{spec.crashBps / 100}% Wick:{" "}
+              Verified On-Chain (+3x Long -{spec.crashBps / 100}% Crash:{" "}
               {formatSmartUsdE7(matchingReplay.start_price_e7)} →{" "}
               {formatSmartUsdE7(matchingReplay.crash_price_e7)})
             </span>

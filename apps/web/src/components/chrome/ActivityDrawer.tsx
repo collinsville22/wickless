@@ -56,9 +56,9 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
       <div className="activity-drawer tray-enter">
         <div className="activity-drawer-head">
           <div>
-            <strong style={{ fontSize: "15px" }}>Testnet Activity</strong>
+            <strong style={{ fontSize: "15px", fontWeight: 560 }}>Activity</strong>
             <div style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
-              Auditable receipts &amp; on-chain refusals
+              Recent trades &amp; security checks
             </div>
           </div>
           <div className="row-inline">
@@ -86,8 +86,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
         <div className="activity-drawer-body">
           {items.length === 0 ? (
             <div style={{ padding: "28px 12px", textAlign: "center", color: "var(--ink-muted)", fontSize: "13px" }}>
-              No Testnet transactions recorded in this session yet. Click <strong>1-Click Live Trade</strong> or{" "}
-              <strong>Unsigned Withdraw Refusal (#15)</strong> to verify live Soroban execution.
+              No transactions yet. Click <strong>Try Sample Trade</strong> or place a trade to see live Stellar Testnet receipts here.
             </div>
           ) : (
             items.map((item) => (
@@ -117,7 +116,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
                     {formatRelativeAge(item.tsSec, nowSec)}
                   </span>
                 </div>
-                <div style={{ fontSize: "13px", fontWeight: 700 }}>{item.title}</div>
+                <div style={{ fontSize: "13px", fontWeight: 560 }}>{item.title}</div>
                 <div style={{ fontSize: "12px", color: "var(--ink-secondary)", lineHeight: 1.4 }}>
                   {item.detail}
                 </div>
