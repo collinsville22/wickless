@@ -39,6 +39,7 @@ interface EarnDeskProps {
   muxLpTotal: bigint;
   busy: string | null;
   onMuxIdChange: (next: string) => void;
+  onJumpToBucket: (bucketId: number) => void;
   onDepositLp: (amountXlm: number, useMuxed: boolean, muxId: bigint) => void;
   onWithdrawLp: (shares: bigint) => void;
 }
@@ -67,6 +68,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   muxLpTotal,
   busy,
   onMuxIdChange,
+  onJumpToBucket,
   onDepositLp,
   onWithdrawLp,
 }) => {
@@ -288,11 +290,26 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
             />
           )}
 
-          <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
+          <div className="ledger-grid" style={{ marginTop: "18px" }}>
+            <div>
+              <div className="ledger-cell-label">Your LP Position</div>
+              <div className="ledger-cell-val mono">{formatXlm(userLpValueXlm, 2)} XLM</div>
+            </div>
+            <div>
+              <div className="ledger-cell-label">Fees Accrued (80% LP)</div>
+              <div className="ledger-cell-val mono">{formatXlm(totalFeesXlm, 2)} XLM</div>
+            </div>
+            <div>
+              <div className="ledger-cell-label">Max Withdrawable</div>
+              <div className="ledger-cell-val mono">{formatXlm(maxWithdrawableXlm, 1)} XLM</div>
+            </div>
+          </div>
+
+          <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
             <div className="row-between" style={{ fontSize: "12.5px" }}>
-              <span style={{ fontWeight: 540 }}>Dual Fee Streams (80% to LPs)</span>
-              <span className="mono" style={{ color: "var(--ink-muted)" }}>
-                Accrued <strong style={{ color: "var(--ink)" }}>{formatXlm(totalFeesXlm)} XLM</strong>
+              <span style={{ fontWeight: 540 }}>Dual Fee Streams</span>
+              <span className="mono" style={{ color: "var(--ink-muted)", fontSize: "11.5px" }}>
+                Tokens {formatXlm(tradeFeesXlm)} · Predictions {formatXlm(predFeesXlm)} XLM
               </span>
             </div>
             <div className="dual-fee-bar" aria-hidden="true">
@@ -300,10 +317,6 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               {100 - tradeFeePct > 0 && (
                 <div className="dual-fee-pred" style={{ width: `${100 - tradeFeePct}%` }} />
               )}
-            </div>
-            <div className="row-between mono" style={{ marginTop: "6px", fontSize: "11.5px", color: "var(--ink-muted)" }}>
-              <span>Leveraged Tokens {formatXlm(tradeFeesXlm)} XLM</span>
-              <span>Predictions {formatXlm(predFeesXlm)} XLM</span>
             </div>
           </div>
         </section>
@@ -339,7 +352,12 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                     const exp = bucketExposureXlm(b.bucket_xlm, b.target_lev, b.is_coin_margined);
                     const lev = Number(b.target_lev);
                     return (
-                      <tr key={Number(b.id)}>
+                      <tr
+                        key={Number(b.id)}
+                        className="clickable-row"
+                        title={`Trade ${b.name}`}
+                        onClick={() => onJumpToBucket(Number(b.id))}
+                      >
                         <td>
                           <span className="row-inline" style={{ gap: "7px", fontWeight: 540 }}>
                             <AssetBadge symbol={b.asset} size={20} />

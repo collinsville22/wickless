@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, Gavel, Plus, ShieldAlert, X } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, Gavel, Plus, ShieldAlert, X } from "lucide-react";
 import { ProbabilitySplitBar } from "../charts/ProbabilitySplitBar";
 import { RangeHistogram } from "../charts/RangeHistogram";
 import { AssetBadge } from "../common/AssetBadge";
+import { CustomSelect } from "../ui/CustomSelect";
 import { MorphButton } from "../ui/MorphButton";
 import { RollingNumber } from "../ui/RollingNumber";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
@@ -28,6 +29,7 @@ import { parsePositiveDecimal, validateEventTitle } from "../../lib/validators";
 
 type MarketFilter = "all" | "binary" | "range" | "event";
 type CreateKind = 0 | 1 | 2;
+type ExpiryPreset = "90" | "300" | "3600" | "86400" | "custom";
 
 interface PredictDeskProps {
   loading: boolean;
@@ -66,11 +68,45 @@ const CREATE_KIND_OPTIONS = [
   { value: 2 as const, label: "Bonded Event" },
 ];
 
+const EXPIRY_PRESET_OPTIONS = [
+  { value: "90" as const, label: "90s" },
+  { value: "300" as const, label: "5m" },
+  { value: "3600" as const, label: "1h" },
+  { value: "86400" as const, label: "24h" },
+  { value: "custom" as const, label: "Date" },
+];
+
 function formatInputUsd(spot: number): string {
   if (spot < 0.01) return spot.toFixed(6);
   if (spot < 1) return spot.toFixed(4);
   if (spot < 100) return spot.toFixed(2);
   return spot.toFixed(0);
+}
+
+function toDatetimeLocalValue(epochSec: number): string {
+  const d = new Date(epochSec * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
+    d.getMinutes()
+  )}`;
+}
+
+function formatSettlementTimestamp(epochSec: number): string {
+  const d = new Date(epochSec * 1000);
+  if (Number.isNaN(d.getTime())) return "Invalid date";
+  const local = d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const utc = d.toLocaleTimeString(undefined, {
+    timeZone: "UTC",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  return `${local} (${utc} UTC)`;
 }
 
 export const PredictDesk: React.FC<PredictDeskProps> = ({
@@ -102,11 +138,23 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
   const [showCreate, setShowCreate] = useState<boolean>(false);
   const [createKind, setCreateKind] = useState<CreateKind>(0);
   const [createAsset, setCreateAsset] = useState<string>("BTC");
-  const [createDurationSec, setCreateDurationSec] = useState<number>(300);
+  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("300");
+  const [customExpiryLocal, setCustomExpiryLocal] = useState<string>(() =>
+    toDatetimeLocalValue(Math.floor(Date.now() / 1000) + 86_400)
+  );
   const [strikeUsd, setStrikeUsd] = useState<string>("47000");
   const [rangeThresholdsStr, setRangeThresholdsStr] = useState<string>("45000, 47000, 49000");
   const [eventTitle, setEventTitle] = useState<string>("Will Stellar TVL pass $500M this quarter?");
   const [createTouched, setCreateTouched] = useState<boolean>(false);
+
+  // When switching to Bonded Event creation, default to 24h (or Custom Date) cleanly
+  const handleCreateKindChange = (k: CreateKind) => {
+    setCreateKind(k);
+    setCreateTouched(false);
+    if (k === 2 && expiryPreset === "300") {
+      setExpiryPreset("86400");
+    }
+  };
 
   useEffect(() => {
     if (!showCreate || createKind === 2) return;
@@ -135,6 +183,18 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
     };
   }, [createAsset, showCreate, createKind, quotes, poolConfig, onMergeQuotes]);
 
+  const assetSelectOptions = useMemo(
+    () =>
+      ORACLE_CATALOG.map((a) => ({
+        value: a.symbol,
+        label: a.symbol,
+        sublabel: a.name,
+        meta: quotes[a.symbol] ? formatSmartUsdE7(quotes[a.symbol].median_price_e7) : undefined,
+        icon: <AssetBadge symbol={a.symbol} size={20} />,
+      })),
+    [quotes]
+  );
+
   const filterTabs = useMemo(
     () => [
       { id: "all" as const, label: `All (${predictions.length})` },
@@ -143,6 +203,15 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
       { id: "event" as const, label: "Events" },
     ],
     [predictions.length]
+  );
+
+  const totalPoolVolumeXlm = useMemo(
+    () => predictions.reduce((acc, p) => acc + p.total_staked_xlm, 0n),
+    [predictions]
+  );
+  const openMarketCount = useMemo(
+    () => predictions.filter((p) => !p.resolved).length,
+    [predictions]
   );
 
   const filteredMarkets = useMemo(() => {
@@ -224,6 +293,24 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
   const challengeWindowSec = Number(poolConfig?.challenge_window_sec ?? 60n);
   const bondAmountXlm = formatXlm(poolConfig?.bond_amount ?? 500_000_000n, 0);
 
+  // Compute resolved durationSec from either quick preset or exact custom date/time
+  const computedDuration = useMemo(() => {
+    if (expiryPreset !== "custom") {
+      const sec = Number(expiryPreset);
+      return { ok: true as const, durationSec: sec, targetEpochSec: nowSec + sec };
+    }
+    const parsedMs = Date.parse(customExpiryLocal);
+    if (Number.isNaN(parsedMs)) {
+      return { ok: false as const, error: "Pick a valid settlement date and time." };
+    }
+    const targetEpochSec = Math.floor(parsedMs / 1000);
+    const durationSec = targetEpochSec - nowSec;
+    if (durationSec < 60) {
+      return { ok: false as const, error: "Settlement time must be at least 1 minute in the future." };
+    }
+    return { ok: true as const, durationSec, targetEpochSec };
+  }, [expiryPreset, customExpiryLocal, nowSec]);
+
   const handleSubmitBet = (e: React.FormEvent) => {
     e.preventDefault();
     setBetTouched(true);
@@ -266,6 +353,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
 
   const parsedCreateError = useMemo(() => {
     if (!createTouched) return null;
+    if (!computedDuration.ok) return computedDuration.error;
     if (createKind === 2) {
       const check = validateEventTitle(eventTitle);
       return check.ok ? null : check.error;
@@ -278,11 +366,12 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
       return "Enter 2 to 7 strictly ascending USD thresholds separated by commas.";
     }
     return null;
-  }, [createTouched, createKind, eventTitle, strikeUsd, parsedRangeThresholds]);
+  }, [createTouched, computedDuration, createKind, eventTitle, strikeUsd, parsedRangeThresholds]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateTouched(true);
+    if (!computedDuration.ok) return;
 
     if (createKind === 0) {
       const s = parsePositiveDecimal(strikeUsd);
@@ -294,7 +383,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
         title: `${createAsset} above ${formatSmartUsdE7(strikeE7, true)}?`,
         thresholdsE7: [strikeE7],
         outcomeCount: 2,
-        durationSec: createDurationSec,
+        durationSec: computedDuration.durationSec,
       });
       if (newId !== null) {
         onSelectMarket(newId);
@@ -312,7 +401,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
         title: `${createAsset} settlement range (${parsedRangeThresholds.length + 1} buckets)`,
         thresholdsE7: parsedRangeThresholds,
         outcomeCount: parsedRangeThresholds.length + 1,
-        durationSec: createDurationSec,
+        durationSec: computedDuration.durationSec,
       });
       if (newId !== null) {
         onSelectMarket(newId);
@@ -330,7 +419,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
       title: titleCheck.value,
       thresholdsE7: [],
       outcomeCount: 2,
-      durationSec: createDurationSec,
+      durationSec: computedDuration.durationSec,
     });
     if (newId !== null) {
       onSelectMarket(newId);
@@ -358,7 +447,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
     return (
       <div className="workbench">
         <div className="stage">
-          <div className="skeleton" style={{ height: "40px" }} />
+          <div className="skeleton" style={{ height: "54px" }} />
           <div className="skeleton" style={{ height: "140px" }} />
           <div className="skeleton" style={{ height: "160px" }} />
         </div>
@@ -373,11 +462,28 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
 
   return (
     <div className="workbench">
-      {/* Left 65% Market Feed */}
+      {/* Left 65% Stage-on-Ground */}
       <div className="stage">
-        <h1 className="sr-only">Permissionless Predictions</h1>
+        {/* Editorial Hero Header matching Trade / Earn / PQ Vault */}
+        <div className="verdict-head">
+          <div>
+            <h1 className="verdict-title">
+              <span>Predictions</span>
+              <span className="tag tag-neutral">{openMarketCount} Open</span>
+            </h1>
+            <p className="verdict-sub">
+              Oracle-settled Up/Down &amp; Price Ranges across 20 live feeds, plus bonded real-world events.
+            </p>
+          </div>
 
-        {/* Single-Row Header: SlidingTabs Filter + New Market Trigger */}
+          <div className="kpi-stack">
+            <p className="kpi-value">
+              <RollingNumber value={formatXlm(totalPoolVolumeXlm, 2)} unit="XLM pooled" />
+            </p>
+          </div>
+        </div>
+
+        {/* Single-Row Filter Bar + New Market Trigger */}
         <div className="row-between" style={{ alignItems: "flex-end" }}>
           <SlidingTabs
             items={filterTabs}
@@ -398,7 +504,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
           </button>
         </div>
 
-        {/* SmoothCollapse New Market Composer */}
+        {/* SmoothCollapse New Market Composer (Zero native <select>!) */}
         <SmoothCollapse open={showCreate}>
           <form className="drawer-panel" onSubmit={handleCreateSubmit} noValidate>
             <div className="row-between">
@@ -406,10 +512,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
               <SlidingSegmented
                 options={CREATE_KIND_OPTIONS}
                 value={createKind}
-                onChange={(k) => {
-                  setCreateKind(k);
-                  setCreateTouched(false);
-                }}
+                onChange={handleCreateKindChange}
                 ariaLabel="Market type"
                 size="sm"
               />
@@ -418,22 +521,18 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
             <div className="drawer-grid">
               {createKind !== 2 && (
                 <div className="field-group">
-                  <label className="field-label" htmlFor="pred-asset">
+                  <label className="field-label" htmlFor="pred-asset-trigger">
                     Oracle Asset (20 Live Feeds)
                   </label>
-                  <select
-                    id="pred-asset"
-                    className="field-select"
+                  <CustomSelect
+                    id="pred-asset-trigger"
+                    options={assetSelectOptions}
                     value={createAsset}
-                    onChange={(e) => setCreateAsset(e.target.value)}
-                  >
-                    {ORACLE_CATALOG.map((a) => (
-                      <option key={a.symbol} value={a.symbol}>
-                        {a.symbol} — {a.name}
-                        {quotes[a.symbol] ? ` (${formatSmartUsdE7(quotes[a.symbol].median_price_e7)})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setCreateAsset}
+                    searchable
+                    searchPlaceholder="Search BTC, SOL, XAU, EUR…"
+                    ariaLabel="Select oracle asset"
+                  />
                 </div>
               )}
 
@@ -521,28 +620,50 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                   />
                 </div>
               )}
+            </div>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="pred-duration">
-                  Expiry
-                </label>
-                <select
-                  id="pred-duration"
-                  className="field-select"
-                  value={createDurationSec}
-                  onChange={(e) => setCreateDurationSec(Number(e.target.value))}
-                >
-                  <option value={90}>90 seconds (Fast Test)</option>
-                  <option value={300}>5 minutes</option>
-                  <option value={3600}>1 hour</option>
-                  <option value={86400}>24 hours</option>
-                </select>
+            {/* Expiry Selector: SlidingSegmented Presets + Custom Date & Time Picker */}
+            <div className="field-group">
+              <div className="row-between">
+                <span className="field-label">Settlement Time (On-Chain Expiry)</span>
+                {computedDuration.ok && (
+                  <span className="mono" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
+                    {formatSettlementTimestamp(computedDuration.targetEpochSec)}
+                  </span>
+                )}
               </div>
+              <SlidingSegmented
+                options={EXPIRY_PRESET_OPTIONS}
+                value={expiryPreset}
+                onChange={(next) => {
+                  setExpiryPreset(next);
+                  setCreateTouched(false);
+                }}
+                ariaLabel="Market expiry duration"
+                size="sm"
+              />
+              <SmoothCollapse open={expiryPreset === "custom"}>
+                <div style={{ paddingTop: "8px" }}>
+                  <div className="library-search-row" style={{ padding: "6px 10px" }}>
+                    <Calendar size={14} style={{ color: "var(--icon)", flexShrink: 0 }} aria-hidden="true" />
+                    <input
+                      id="pred-custom-expiry"
+                      type="datetime-local"
+                      className="library-search-input mono"
+                      style={{ fontSize: "13px" }}
+                      value={customExpiryLocal}
+                      onChange={(e) => setCustomExpiryLocal(e.target.value)}
+                      onBlur={() => setCreateTouched(true)}
+                      aria-label="Exact settlement date and time"
+                    />
+                  </div>
+                </div>
+              </SmoothCollapse>
             </div>
 
             {createKind === 1 && parsedRangeThresholds && (
               <div className="row-inline" style={{ fontSize: "11.5px" }}>
-                <span style={{ color: "var(--ink-muted)" }}>Buckets:</span>
+                <span style={{ color: "var(--ink-muted)" }}>Preview buckets:</span>
                 {buildRangeLabels(parsedRangeThresholds, parsedRangeThresholds.length + 1).map((lbl, i) => (
                   <span key={i} className="tag tag-neutral">
                     {lbl}
@@ -556,7 +677,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
             <div className="row-between">
               <span className="prose-note" style={{ fontSize: "12px" }}>
                 {createKind === 2
-                  ? `${bondAmountXlm} XLM bond + ${challengeWindowSec}s challenge window.`
+                  ? `Resolves after expiry via ${bondAmountXlm} XLM bond + ${challengeWindowSec}s challenge window.`
                   : "Auto-settles permissionlessly from live Reflector + RedStone median."}
               </span>
               <MorphButton
@@ -639,6 +760,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                         <span>{kindLabel}</span>
                         {spotQ && <span>· {formatSmartUsdE7(spotQ.median_price_e7)}</span>}
                         <span>· {formatXlm(m.total_staked_xlm, 0)} XLM</span>
+                        <span>· Ends {formatSettlementTimestamp(Number(m.expiry_ts))}</span>
                         {pos && pos.totalStake > 0n && (
                           <span style={{ color: "var(--ink)", fontWeight: 540 }}>
                             · You {formatXlm(pos.totalStake, 1)} XLM
@@ -804,21 +926,25 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                   ) : !activeMarket.proposal_active ? (
                     <>
                       <div className="field-group">
-                        <label className="field-label" htmlFor="propose-outcome-select">
-                          Proposed Winner
-                        </label>
-                        <select
-                          id="propose-outcome-select"
-                          className="field-select"
-                          value={selectedOutcome}
-                          onChange={(e) => setSelectedOutcome(Number(e.target.value))}
-                        >
-                          {activeLabels.map((lbl, idx) => (
-                            <option key={idx} value={idx}>
-                              {lbl}
-                            </option>
-                          ))}
-                        </select>
+                        <span className="field-label">Proposed Winner</span>
+                        {activeLabels.length === 2 ? (
+                          <SlidingSegmented
+                            options={[
+                              { value: 0, label: activeLabels[0], tone: "long" },
+                              { value: 1, label: activeLabels[1], tone: "short" },
+                            ]}
+                            value={selectedOutcome}
+                            onChange={setSelectedOutcome}
+                            ariaLabel="Select proposed winner"
+                          />
+                        ) : (
+                          <CustomSelect
+                            options={activeLabels.map((lbl, idx) => ({ value: idx, label: lbl }))}
+                            value={selectedOutcome}
+                            onChange={setSelectedOutcome}
+                            ariaLabel="Select proposed winner"
+                          />
+                        )}
                       </div>
                       <MorphButton
                         variant="primary"
@@ -916,19 +1042,16 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                       ariaLabel="Select binary outcome"
                     />
                   ) : (
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-                      {activeLabels.map((lbl, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          className={`btn btn-sm interactive mono ${selectedOutcome === idx ? "btn-primary" : ""}`}
-                          aria-pressed={selectedOutcome === idx}
-                          onClick={() => setSelectedOutcome(idx)}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
+                    <CustomSelect
+                      options={activeLabels.map((lbl, idx) => ({
+                        value: idx,
+                        label: lbl,
+                        meta: `${formatXlm(activeMarket.outcome_stakes[idx] ?? 0n, 0)} XLM`,
+                      }))}
+                      value={selectedOutcome}
+                      onChange={setSelectedOutcome}
+                      ariaLabel="Select range bucket"
+                    />
                   )}
 
                   <div className={`amount-box ${betError ? "invalid" : ""}`}>

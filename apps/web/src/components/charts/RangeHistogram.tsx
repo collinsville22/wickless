@@ -13,6 +13,11 @@ interface RangeHistogramProps {
   onSelectOutcome?: (outcomeIdx: number) => void;
 }
 
+/**
+ * Kalshi / Swiss Clearinghouse Precision Distribution:
+ * Borderless architectural rows with full-bleed proportional fill underlay,
+ * zero 2-line label wrapping, live Spot indicator dot, and right-aligned % + multiplier.
+ */
 export const RangeHistogram: React.FC<RangeHistogramProps> = ({
   thresholdsE7,
   outcomeCount,
@@ -39,12 +44,13 @@ export const RangeHistogram: React.FC<RangeHistogramProps> = ({
   }
 
   return (
-    <div className="range-bars" role="group" aria-label="Price range outcome buckets">
+    <div className="rhist" role="group" aria-label="Price range distribution buckets">
       {labels.map((label, idx) => {
         const stake = outcomeStakes[idx] ?? 0n;
         const mine = userStakes?.[idx] ?? 0n;
         const pct = total > 0n ? Number((stake * 1000n) / total) / 10 : 0;
-        const barW = total > 0n ? (stake > 0n ? Math.max(4, pct) : 0) : 0;
+        const fillW = total > 0n ? (stake > 0n ? Math.max(3, pct) : 0) : 0;
+        const mult = total > 0n && stake > 0n ? `${(Number(total) / Number(stake)).toFixed(2)}x` : "Open";
         const isSelected = selectedOutcome === idx;
         const isSpotHere = spotBucketIdx === idx;
         const isWinner = winningOutcome === idx;
@@ -54,32 +60,37 @@ export const RangeHistogram: React.FC<RangeHistogramProps> = ({
             key={idx}
             type="button"
             disabled={disabled}
-            className="range-bar-btn interactive"
+            className={`rhist__row interactive ${isWinner ? "rhist__row--won" : ""}`}
             aria-pressed={isSelected}
             onClick={(e) => {
               e.stopPropagation();
               onSelectOutcome?.(idx);
             }}
           >
-            <span className="mono" style={{ fontWeight: 520 }}>
-              {label}
-              {isSpotHere && spotPriceE7 != null ? " · Spot" : ""}
-              {isWinner ? " · Won" : ""}
-              {mine > 0n ? ` · You ${formatXlm(mine, 1)}` : ""}
-            </span>
-            <span className="range-bar-track" aria-hidden="true">
-              {barW > 0 && (
-                <span
-                  className="range-bar-fill"
-                  style={{
-                    width: `${barW}%`,
-                    background: isWinner ? "var(--long)" : undefined,
-                  }}
-                />
+            {/* Proportional soft fill underlay */}
+            <span
+              className="rhist__fill"
+              aria-hidden="true"
+              style={{ width: `${fillW}%` }}
+            />
+
+            <span className="rhist__left">
+              <span className="rhist__label mono">{label}</span>
+              {isSpotHere && spotPriceE7 != null && (
+                <span className="rhist__spot" title="Current live oracle spot falls in this range">
+                  <span className="rhist__spot-dot" aria-hidden="true" />
+                  Spot
+                </span>
+              )}
+              {isWinner && <span className="tag tag-long">Won</span>}
+              {mine > 0n && (
+                <span className="rhist__mine mono">You {formatXlm(mine, 1)}</span>
               )}
             </span>
-            <span className="mono" style={{ textAlign: "right", color: "var(--ink-secondary)" }}>
-              {total > 0n ? `${Math.round(pct)}%` : "Open"}
+
+            <span className="rhist__right mono">
+              <span className="rhist__mult">{mult}</span>
+              <span className="rhist__pct">{total > 0n ? `${Math.round(pct)}%` : "—"}</span>
             </span>
           </button>
         );

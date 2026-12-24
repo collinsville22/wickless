@@ -175,6 +175,30 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 4-Stage Native Protocol 30 Cryptographic Pipeline */}
+          <div className="pq-pipeline" style={{ marginTop: "18px" }} aria-label="ML-DSA-65 verification flow">
+            <div className={`pq-stage ${isLocked ? "pq-stage--active" : ""}`}>
+              <span className="pq-stage__num mono">01</span>
+              <span className="pq-stage__title">Local Keypair</span>
+              <span className="pq-stage__sub mono">1,952 B PK</span>
+            </div>
+            <div className={`pq-stage ${isLocked ? "pq-stage--active" : ""}`}>
+              <span className="pq-stage__num mono">02</span>
+              <span className="pq-stage__title">Domain Sign</span>
+              <span className="pq-stage__sub mono">3,309 B Sig</span>
+            </div>
+            <div className={`pq-stage ${isLocked ? "pq-stage--active" : ""}`}>
+              <span className="pq-stage__num mono">03</span>
+              <span className="pq-stage__title">Host Verify</span>
+              <span className="pq-stage__sub mono">ml_dsa_65_verify</span>
+            </div>
+            <div className="pq-stage">
+              <span className="pq-stage__num mono">04</span>
+              <span className="pq-stage__title">Nonce + Settle</span>
+              <span className="pq-stage__sub mono">Replay-proof</span>
+            </div>
+          </div>
         </section>
 
         {/* Integrated On-Chain Refusal Strip (Hairline Subsection, Zero Extra Box) */}

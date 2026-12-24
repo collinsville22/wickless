@@ -862,6 +862,10 @@ export default function App() {
               muxLpTotal={muxLpTotal}
               busy={busy}
               onMuxIdChange={setMuxIdStr}
+              onJumpToBucket={(id) => {
+                setSelectedBucketId(id);
+                setTab("trade");
+              }}
               onDepositLp={handleDepositLp}
               onWithdrawLp={handleWithdrawLp}
             />
