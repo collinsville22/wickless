@@ -156,6 +156,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
   const [createTouched, setCreateTouched] = useState<boolean>(false);
 
   const autoFilledKeyRef = useRef<string>("");
+  const userEditedRef = useRef<boolean>(false);
 
   const handleCreateKindChange = (k: CreateKind) => {
     setCreateKind(k);
@@ -165,19 +166,32 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
     }
   };
 
+  const handleCreateAssetChange = (nextAsset: string) => {
+    if (nextAsset === createAsset) return;
+    setCreateAsset(nextAsset);
+    setStrikeUsd("");
+    setRangeThresholdsStr("");
+    setCreateTouched(false);
+    userEditedRef.current = false;
+    autoFilledKeyRef.current = "";
+  };
+
   useEffect(() => {
     if (!showCreate || createKind === 2) {
-      if (!showCreate) autoFilledKeyRef.current = "";
+      if (!showCreate) {
+        autoFilledKeyRef.current = "";
+        userEditedRef.current = false;
+      }
       return;
     }
-    const fillKey = `${createAsset}:${createKind}`;
-    if (autoFilledKeyRef.current === fillKey) return;
+    if (autoFilledKeyRef.current === createAsset || userEditedRef.current) return;
 
     const existing = quotes[createAsset];
     const applySpot = (priceE7: bigint) => {
+      if (userEditedRef.current) return;
       const spot = Number(priceE7) / 1e7;
       if (!Number.isFinite(spot) || spot <= 0) return;
-      autoFilledKeyRef.current = fillKey;
+      autoFilledKeyRef.current = createAsset;
       setStrikeUsd(formatInputUsd(spot));
       setRangeThresholdsStr(
         `${formatInputUsd(spot * 0.96)}, ${formatInputUsd(spot)}, ${formatInputUsd(spot * 1.04)}`
@@ -286,10 +300,10 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
   );
 
   useEffect(() => {
-    if (!loading && activeMarketId !== null && !activeMarket) {
+    if (!loading && lastSyncedAt !== null && activeMarketId !== null && !activeMarket) {
       onOpenMarket(null);
     }
-  }, [loading, activeMarketId, activeMarket, onOpenMarket]);
+  }, [loading, lastSyncedAt, activeMarketId, activeMarket, onOpenMarket]);
 
   const challengeWindowSec = poolConfig ? Number(poolConfig.challenge_window_sec) : null;
   const bondAmountXlm = poolConfig ? formatXlm(poolConfig.bond_amount, 0) : null;
@@ -569,7 +583,7 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                   id="pred-asset-trigger"
                   options={assetSelectOptions}
                   value={createAsset}
-                  onChange={setCreateAsset}
+                  onChange={handleCreateAssetChange}
                   searchable
                   searchPlaceholder="Search BTC, SOL, XAU, EUR…"
                   ariaLabel="Select oracle asset"
@@ -604,7 +618,10 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                   className="field-input mono"
                   value={strikeUsd}
                   placeholder={createSpotQuote ? formatInputUsd(Number(createSpotQuote.median_price_e7) / 1e7) : "Enter USD price…"}
-                  onChange={(e) => setStrikeUsd(e.target.value)}
+                  onChange={(e) => {
+                    userEditedRef.current = true;
+                    setStrikeUsd(e.target.value);
+                  }}
                   onBlur={() => setCreateTouched(true)}
                 />
               </div>
@@ -643,7 +660,10 @@ export const PredictDesk: React.FC<PredictDeskProps> = ({
                   className="field-input mono"
                   value={rangeThresholdsStr}
                   placeholder="e.g. 45000, 47000, 49000"
-                  onChange={(e) => setRangeThresholdsStr(e.target.value)}
+                  onChange={(e) => {
+                    userEditedRef.current = true;
+                    setRangeThresholdsStr(e.target.value);
+                  }}
                   onBlur={() => setCreateTouched(true)}
                 />
               </div>

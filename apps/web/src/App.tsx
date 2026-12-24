@@ -77,7 +77,7 @@ export default function App() {
 
   const muxIdBigInt = useMemo(() => {
     const parsed = parseMuxId(muxIdStr);
-    return parsed.ok ? parsed.value : 42n;
+    return parsed.ok ? parsed.value : null;
   }, [muxIdStr]);
 
   const { status, refreshing, error, data, muxLpTotal, nowSec, refresh, mergeQuotes } =

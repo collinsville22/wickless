@@ -29,10 +29,12 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
   onClose,
   onClear,
 }) => {
+  const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     closeBtnRef.current?.focus();
@@ -40,12 +42,27 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+      } else if (e.key === "Tab" && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
+      prevFocus?.focus();
     };
   }, [open, onClose]);
 
@@ -61,7 +78,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="activity-drawer tray-enter">
+      <div ref={drawerRef} className="activity-drawer tray-enter">
         <div className="activity-drawer-head">
           <div>
             <strong style={{ fontSize: "15px", fontWeight: 560 }}>Activity</strong>

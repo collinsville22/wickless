@@ -36,14 +36,14 @@ Stellar still has **zero** live native leveraged-token venues or prediction mark
 ## How to Run & Verify (Zero `.env` Secrets)
 
 ```bash
-# 1. Run full Rust security & solvency suite + verify live conservation, TTL & all 68 Testnet txs
-npm run verify:all
+# 1. Install web SDK deps, run full Rust security & solvency suite + verify live conservation, TTL & all 68 Testnet txs
+npm --prefix apps/web install && npm run verify:all
 
 # 2. Build optimized Soroban Protocol 30 WASM (target: wasm32v1-none)
 npm run build:contract
 
 # 3. Run the static zero-backend web app locally
-npm --prefix apps/web install && npm run dev:web
+npm run dev:web
 ```
 
 ## Architecture

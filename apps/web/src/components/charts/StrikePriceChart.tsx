@@ -140,7 +140,12 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
 
   const W = 620;
   const H = 228;
-  const PAD = { top: 18, right: 20, bottom: 26, left: 72 };
+  const PAD = {
+    top: 18,
+    right: thresholdsUsd.length === 1 ? 116 : thresholdsUsd.length > 1 ? 88 : 20,
+    bottom: 26,
+    left: 72,
+  };
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
 
@@ -350,7 +355,7 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
             style={{ transition: "cy 520ms var(--ease-travel)" }}
           />
 
-          {/* Threshold badges rendered after curve (left-aligned, 2-pass collision relaxation) */}
+          {/* Threshold badges in dedicated right gutter (zero overlap with curve, pulse, or scrub) */}
           {(() => {
             const minYPos = PAD.top + 10;
             const maxYPos = PAD.top + plotH - 10;
@@ -378,15 +383,25 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
                 }
               }
             }
+            const plotRight = PAD.left + plotW;
+            const badgeX = plotRight + 10;
+            const maxBadgeW = Math.max(60, W - badgeX - 2);
             return placed.map((item, i) => {
-              const badgeW = Math.max(72, Math.min(156, Math.round(item.label.length * 6.5 + 16)));
+              const badgeW = Math.min(maxBadgeW, Math.max(62, Math.round(item.label.length * 6.2 + 12)));
               const badgeY = badgeYs[i];
-              const badgeX = PAD.left + 6;
               return (
                 <g key={`badge-${item.idx}`}>
+                  <line
+                    x1={plotRight}
+                    y1={item.lineY}
+                    x2={badgeX}
+                    y2={badgeY}
+                    stroke="var(--border-strong)"
+                    strokeWidth={1}
+                  />
                   <rect
                     x={badgeX}
-                    y={badgeY - 10}
+                    y={badgeY - 9}
                     width={badgeW}
                     height="18"
                     rx="4"
@@ -395,7 +410,7 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
                   />
                   <text
                     x={badgeX + badgeW / 2}
-                    y={badgeY + 2.5}
+                    y={badgeY + 3}
                     textAnchor="middle"
                     fontSize="10"
                     fontWeight="600"

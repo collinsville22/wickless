@@ -43,6 +43,7 @@ export function CustomSelect<T extends string | number>({
   const [scrollMask, setScrollMask] = useState({ up: false, down: false });
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -90,17 +91,22 @@ export function CustomSelect<T extends string | number>({
       if (e.key === "Escape") {
         e.preventDefault();
         setOpen(false);
+        triggerRef.current?.focus();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         if (filtered.length === 0) return;
         setHiIdx((i) => Math.min(filtered.length - 1, i + 1));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
+        if (filtered.length === 0) return;
         setHiIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === "Enter" && filtered[hiIdx]) {
+      } else if (e.key === "Enter") {
         e.preventDefault();
-        onChange(filtered[hiIdx].value);
-        setOpen(false);
+        if (filtered[hiIdx]) {
+          onChange(filtered[hiIdx].value);
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -133,6 +139,7 @@ export function CustomSelect<T extends string | number>({
   return (
     <div className="cselect" ref={wrapRef}>
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         disabled={disabled}
@@ -162,7 +169,7 @@ export function CustomSelect<T extends string | number>({
       </button>
 
       {open && (
-        <div className="cselect__menu" role="listbox" aria-label={ariaLabel || "Options"}>
+        <div className="cselect__menu">
           {searchable && (
             <div className="cselect__search">
               <Search size={13} style={{ color: "var(--icon)", flexShrink: 0 }} aria-hidden="true" />
@@ -180,6 +187,8 @@ export function CustomSelect<T extends string | number>({
 
           <div
             ref={listRef}
+            role="listbox"
+            aria-label={ariaLabel || "Options"}
             onScroll={updateMask}
             data-can-scroll-up={scrollMask.up ? "true" : undefined}
             data-can-scroll-down={scrollMask.down ? "true" : undefined}
@@ -198,9 +207,11 @@ export function CustomSelect<T extends string | number>({
                     isSelected ? "cselect__opt--sel" : ""
                   }`}
                   onMouseEnter={() => setHiIdx(idx)}
+                  onFocus={() => setHiIdx(idx)}
                   onClick={() => {
                     onChange(opt.value);
                     setOpen(false);
+                    triggerRef.current?.focus();
                   }}
                 >
                   <span className="cselect__opt-left">

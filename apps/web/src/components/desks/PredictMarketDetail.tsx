@@ -190,7 +190,9 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   const expired = remaining <= 0;
   const propTs = Number(market.proposal_ts);
   const challengeRemaining =
-    market.proposal_active && challengeWindowSec !== null ? propTs + challengeWindowSec - nowSec : 0;
+    market.proposal_active && challengeWindowSec !== null
+      ? propTs + challengeWindowSec - nowSec
+      : null;
   const refundWindowOpen =
     !market.resolved &&
     (Boolean(market.cancelled) ||
@@ -236,8 +238,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
       : 0n;
 
   const betError = useMemo(() => {
-    if (!betTouched) return null;
-    if (!parsedBet.ok) return parsedBet.error;
+    if (!parsedBet.ok) return betTouched ? parsedBet.error : null;
     if (userXlmBalance !== null && betStroops > availableSpendStroops) {
       return `Exceeds spendable balance (${formatXlm(availableSpendStroops, 2)} XLM after 2 XLM reserve).`;
     }
@@ -321,7 +322,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       <span className="tag tag-long">
                         Settled: {labels[Number(market.winning_outcome)] ?? `#${Number(market.winning_outcome) + 1}`}
                       </span>
-                    ) : market.cancelled ? (
+                    ) : refundWindowOpen ? (
                       <span className="tag tag-short">Refund Mode</span>
                     ) : market.disputed ? (
                       <span className="tag tag-warn">Disputed</span>
@@ -396,7 +397,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                   <span className="pq-stage__sub mono">
                     {market.disputed
                       ? "24h refund"
-                      : challengeRemaining > 0
+                      : challengeRemaining !== null && challengeRemaining > 0
                       ? formatCountdown(challengeRemaining)
                       : challengeWindowSec !== null
                       ? `${challengeWindowSec}s window`
@@ -835,6 +836,10 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         Disputed on-chain. Testnet ML-DSA-65 referee keys are burned for trustlessness; full stake &amp; bond refund unlocks 24h after proposal.
                       </p>
                     </div>
+                  ) : challengeRemaining === null ? (
+                    <p className="prose-note" style={{ fontSize: "13px" }}>
+                      Syncing dispute window parameters from Stellar Testnet…
+                    </p>
                   ) : challengeRemaining > 0 ? (
                     <>
                       <div className="kv-list">

@@ -139,7 +139,7 @@
 
 .stabs__indicator--underline {
   left: 0;
-  bottom: -1px;
+  bottom: 0;
   width: 1px;
   height: 2px;
   background: var(--ink);
@@ -171,6 +171,10 @@
 .stabs--underline .stabs__tab {
   min-height: 34px;
   padding: 0 10px 8px;
+}
+
+.stabs--underline .stabs__tab:focus-visible {
+  outline-offset: -2px;
 }
 
 .stabs__tab[aria-selected="true"] {
@@ -895,6 +899,11 @@
   text-align: right;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.kv-val.mono,
+.link-inline.mono {
+  font-weight: 500;
 }
 
 /* === Ticket Amount Box & Inputs === */
@@ -2032,6 +2041,12 @@
   border-radius: var(--r-inner);
   background: var(--canvas);
   border: 1px solid var(--border-subtle);
+  transition: border-color var(--t-ui) ease, box-shadow var(--t-ui) ease;
+}
+
+.cselect__search:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
 }
 
 .cselect__search-input {
@@ -2072,6 +2087,10 @@
 
 .cselect__opt--hi {
   background: var(--canvas);
+}
+
+.cselect__opt:focus-visible {
+  outline-offset: -2px;
 }
 
 .cselect__opt--sel {
@@ -2269,6 +2288,12 @@
   }
 }
 
+.data-table tr.clickable-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  background: var(--surface);
+}
+
 /* === Ground-Integrated Step Pipeline === */
 .pq-pipeline {
   display: grid;
@@ -2422,15 +2447,28 @@
 }
 
 @media (max-width: 640px) {
+  .header-right,
+  .wallet-wrap {
+    position: static;
+  }
+
   .wallet-popover,
   .oracle-popover {
-    position: fixed;
+    position: absolute;
     left: 12px;
     right: 12px;
     width: auto;
-    top: calc(var(--topbar-h) + 8px);
+    top: calc(100% + 8px);
     max-height: calc(100dvh - var(--topbar-h) - 24px);
     overflow-y: auto;
     overscroll-behavior: contain;
+    background: var(--surface);
+    border-radius: var(--r-panel);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .wallet-popover::before,
+  .oracle-popover::before {
+    display: none;
   }
 }

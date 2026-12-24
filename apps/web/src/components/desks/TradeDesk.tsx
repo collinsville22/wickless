@@ -273,8 +273,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   const anomalyActive = poolConfig ? Number(poolConfig.anomaly_until) > nowSec : false;
 
   const ticketError = useMemo(() => {
-    if (!amountTouched) return null;
-    if (!parsedAmount.ok) return parsedAmount.error;
+    if (!parsedAmount.ok) return amountTouched ? parsedAmount.error : null;
     if (side === "sell" && amountStroops > userShares) {
       return `Exceeds your ${formatXlm(userShares, 2)} ${activeBucket?.name ?? "token"} balance.`;
     }
@@ -293,6 +292,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     side,
     amountStroops,
     userShares,
+    activeBucket?.name,
     userXlmBalance,
     availableBuyStroops,
     maxBuyCapXlm,
@@ -470,7 +470,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               <div className="market-hero-head">
                 <div>
                   <div className="row-inline" style={{ gap: "8px" }}>
-                    <h1 style={{ margin: 0 }}>
+                    <h1 style={{ margin: 0, fontSize: "inherit", lineHeight: 1, display: "flex" }}>
                       <button
                         type="button"
                         className="market-picker-btn interactive"

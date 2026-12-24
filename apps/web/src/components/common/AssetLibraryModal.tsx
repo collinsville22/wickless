@@ -56,18 +56,21 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
   const [launchingSymbol, setLaunchingSymbol] = useState<string | null>(null);
   const [fetchingCatalog, setFetchingCatalog] = useState<boolean>(false);
   const [scrollMask, setScrollMask] = useState({ up: false, down: false });
+  const modalRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fetchedRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const t = window.setTimeout(() => searchRef.current?.focus(), 30);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.clearTimeout(t);
+      prevFocus?.focus();
     };
   }, [open]);
 
@@ -174,13 +177,13 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
   }, [open, filteredAssets.length]);
 
   const executeRow = async (item: CatalogAsset) => {
-    if (busy) return;
     const existing = bucketByAssetLev.get(`${item.symbol}:${leverage}`);
     if (existing) {
       onSelectBucket(Number(existing.id));
       onClose();
       return;
     }
+    if (busy || poolConfig?.paused) return;
     const sym = deriveCanonicalTokenSymbol(item.symbol, leverage);
     setLaunchingSymbol(item.symbol);
     try {
@@ -198,7 +201,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const activeEl = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
     activeEl?.scrollIntoView({ block: "nearest" });
   }, [open, activeIdx]);
 
@@ -208,6 +211,20 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+      } else if (e.key === "Tab" && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         if (filteredAssets.length === 0) return;
@@ -218,11 +235,8 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
         setActiveIdx((i) => Math.max(0, i - 1));
       } else if (e.key === "Enter" && filteredAssets[activeIdx]) {
         const active = document.activeElement;
-        const onSearchOrList =
-          active === searchRef.current ||
-          active === document.body ||
-          Boolean(listRef.current && active && listRef.current.contains(active));
-        if (!onSearchOrList) return;
+        const onSearch = active === searchRef.current || active === document.body;
+        if (!onSearch) return;
         e.preventDefault();
         void executeRowRef.current(filteredAssets[activeIdx]);
       }
@@ -243,7 +257,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="library-modal tray-enter">
+      <div ref={modalRef} className="library-modal tray-enter">
         <div className="library-head">
           <div className="row-between">
             <div>
@@ -300,7 +314,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
           data-can-scroll-up={scrollMask.up ? "true" : undefined}
           data-can-scroll-down={scrollMask.down ? "true" : undefined}
           className="library-list scroll-masked"
-          role="listbox"
+          role="list"
           aria-label="Available oracle assets"
         >
           {filteredAssets.map((item, idx) => {
@@ -312,8 +326,8 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
             return (
               <div
                 key={item.symbol}
-                role="option"
-                aria-selected={isActive}
+                role="listitem"
+                data-active={isActive ? "true" : undefined}
                 className={`library-row ${isActive ? "active-row" : ""}`}
                 onMouseEnter={() => setActiveIdx(idx)}
               >
@@ -358,6 +372,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                     <button
                       type="button"
                       className="btn btn-sm btn-primary interactive"
+                      onFocus={() => setActiveIdx(idx)}
                       onClick={() => void executeRow(item)}
                     >
                       <span>Trade {existing.name}</span>
@@ -368,7 +383,8 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                       type="button"
                       className="btn btn-sm interactive"
                       data-leading="true"
-                      disabled={Boolean(busy)}
+                      disabled={Boolean(busy) || Boolean(poolConfig?.paused)}
+                      onFocus={() => setActiveIdx(idx)}
                       onClick={() => void executeRow(item)}
                     >
                       <Plus size={12} aria-hidden="true" />

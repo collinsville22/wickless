@@ -157,8 +157,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
       : 0n;
 
   const amountError = useMemo(() => {
-    if (!amountTouched) return null;
-    if (!parsedAmount.ok) return parsedAmount.error;
+    if (!parsedAmount.ok) return amountTouched ? parsedAmount.error : null;
     if (side === "withdraw") {
       if (amountStroops > userLpShares) {
         return `Exceeds your ${formatXlm(userLpShares, 2)} LP balance.`;
@@ -369,6 +368,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                       <tr
                         key={Number(b.id)}
                         tabIndex={0}
+                        aria-label={`Trade ${b.name}`}
                         className="clickable-row"
                         title={`Trade ${b.name}`}
                         onClick={() => onJumpToBucket(Number(b.id))}

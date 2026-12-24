@@ -61,7 +61,7 @@ async function safeRead<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok
 export function useWicklessData(
   contractId: string,
   walletPub: string | undefined,
-  muxIdBigInt: bigint,
+  muxIdBigInt: bigint | null,
   isBusy: boolean
 ) {
   const [status, setStatus] = useState<LoadStatus>("loading");
@@ -100,6 +100,8 @@ export function useWicklessData(
 
   // Decoupled debounced mux sub-account lookup with cancellation guard
   useEffect(() => {
+    setMuxLpTotal(null);
+    if (muxIdBigInt === null) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void readContract<bigint>(contractId, "get_mux_lp_total", [scU64(muxIdBigInt)], walletPub)
@@ -215,28 +217,44 @@ export function useWicklessData(
         const stillMatchesWallet =
           Boolean(pub) && (overridePub !== undefined || walletPubRef.current === pub);
 
-        setData((prev) => ({
-          poolState: st,
-          poolConfig: cfgRes.ok ? cfgRes.value : prev.poolConfig,
-          conserved: consRes.ok ? consRes.value : prev.conserved,
-          quotes: { ...prev.quotes, ...quotes },
-          buckets: buckets.length > 0 || bucketCount === 0 ? buckets : prev.buckets,
-          predictions: predictions.length > 0 || predCount === 0 ? predictions : prev.predictions,
-          userBucketShares: stillMatchesWallet ? { ...prev.userBucketShares, ...userBucketShares } : {},
-          userPredictionPositions: stillMatchesWallet
-            ? userPredictionPositions !== null
-              ? userPredictionPositions
-              : prev.userPredictionPositions
-            : {},
-          userLpShares: stillMatchesWallet ? (userLpRes.ok ? userLpRes.value : prev.userLpShares) : 0n,
-          userXlmBalance: stillMatchesWallet
-            ? userXlmBal !== null
-              ? userXlmBal
-              : prev.userXlmBalance
-            : null,
-          pqLock: stillMatchesWallet ? (pqRes.ok ? pqRes.value : prev.pqLock) : null,
-          lastSyncedAt: Date.now(),
-        }));
+        setData((prev) => {
+          const mergeById = <T extends { id: bigint | number }>(
+            prevList: T[],
+            fetched: T[],
+            expectedCount: number
+          ): T[] => {
+            if (expectedCount === 0) return [];
+            if (fetched.length >= expectedCount) return fetched;
+            if (fetched.length === 0) return prevList;
+            const byId = new Map<number, T>();
+            for (const item of prevList) byId.set(Number(item.id), item);
+            for (const item of fetched) byId.set(Number(item.id), item);
+            return Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id));
+          };
+
+          return {
+            poolState: st,
+            poolConfig: cfgRes.ok ? cfgRes.value : prev.poolConfig,
+            conserved: consRes.ok ? consRes.value : prev.conserved,
+            quotes: { ...prev.quotes, ...quotes },
+            buckets: mergeById(prev.buckets, buckets, bucketCount),
+            predictions: mergeById(prev.predictions, predictions, predCount),
+            userBucketShares: stillMatchesWallet ? { ...prev.userBucketShares, ...userBucketShares } : {},
+            userPredictionPositions: stillMatchesWallet
+              ? userPredictionPositions !== null
+                ? userPredictionPositions
+                : prev.userPredictionPositions
+              : {},
+            userLpShares: stillMatchesWallet ? (userLpRes.ok ? userLpRes.value : prev.userLpShares) : 0n,
+            userXlmBalance: stillMatchesWallet
+              ? userXlmBal !== null
+                ? userXlmBal
+                : prev.userXlmBalance
+              : null,
+            pqLock: stillMatchesWallet ? (pqRes.ok ? pqRes.value : prev.pqLock) : null,
+            lastSyncedAt: Date.now(),
+          };
+        });
         setError(null);
         setStatus("ready");
       } catch (err) {

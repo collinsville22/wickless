@@ -404,11 +404,14 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
             </span>
             <span className="kv-val mono">
               <span className="text-long">
-                WICKLESS {(Number(matchingReplay.wickless_3x_nav_bps) / 100).toFixed(2)}%
+                WICKLESS {(Number(matchingReplay.wickless_3x_nav_bps) / 100).toFixed(2)}% NAV
               </span>
               {" · "}
               <span className="text-short">
-                Classic 5x: {matchingReplay.classic_5x_liquidated ? "Liquidated" : `${(Number(matchingReplay.classic_5x_pnl_bps) / 100).toFixed(1)}%`}
+                Classic 5x:{" "}
+                {matchingReplay.classic_5x_liquidated
+                  ? "Liquidated"
+                  : `${((10_000 + Number(matchingReplay.classic_5x_pnl_bps)) / 100).toFixed(1)}% NAV`}
               </span>
             </span>
           </div>
