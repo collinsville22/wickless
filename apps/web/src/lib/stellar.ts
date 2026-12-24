@@ -546,7 +546,7 @@ export async function readUserPredictionPositions(
       const resp = await rpcServer.getLedgerEntries(...chunk.map((c) => c.key));
       for (const entry of resp.entries ?? []) {
         if (!("contractData" in entry.val)) continue;
-        const data = entry.val.contractData();
+        const data = entry.val.contractData;
         const keyNative = StellarSdk.scValToNative(data.key()) as unknown[];
         const valNative = StellarSdk.scValToNative(data.val());
         if (!Array.isArray(keyNative) || keyNative.length < 3) continue;
