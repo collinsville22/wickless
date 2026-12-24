@@ -137,7 +137,15 @@ export function CustomSelect<T extends string | number>({
   }, [open, hiIdx]);
 
   return (
-    <div className="cselect" ref={wrapRef}>
+    <div
+      className="cselect"
+      ref={wrapRef}
+      onBlur={(e) => {
+        if (open && e.relatedTarget instanceof Node && !wrapRef.current?.contains(e.relatedTarget)) {
+          setOpen(false);
+        }
+      }}
+    >
       <button
         ref={triggerRef}
         id={id}

@@ -74,6 +74,8 @@ export default function App() {
   const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
   const [activityOpen, setActivityOpen] = useState<boolean>(false);
   const [activity, setActivity] = useState<ActivityEntry[]>(loadSavedActivity);
+  const handleCloseLibrary = useCallback(() => setLibraryOpen(false), []);
+  const handleCloseActivity = useCallback(() => setActivityOpen(false), []);
 
   const muxIdBigInt = useMemo(() => {
     const parsed = parseMuxId(muxIdStr);
@@ -1055,7 +1057,7 @@ export default function App() {
         quotes={data.quotes}
         poolConfig={data.poolConfig}
         busy={busy}
-        onClose={() => setLibraryOpen(false)}
+        onClose={handleCloseLibrary}
         onMergeQuotes={mergeQuotes}
         onSelectBucket={(id) => {
           setSelectedBucketId(id);
@@ -1068,7 +1070,7 @@ export default function App() {
         open={activityOpen}
         items={activity}
         nowSec={nowSec}
-        onClose={() => setActivityOpen(false)}
+        onClose={handleCloseActivity}
         onClear={clearActivity}
       />
     </div>

@@ -75,6 +75,7 @@ export function useWicklessData(
   const walletPubRef = useRef<string | undefined>(walletPub);
   walletPubRef.current = walletPub;
   const prevWalletPubRef = useRef<string | undefined>(walletPub);
+  const prevMuxKeyRef = useRef<string>("");
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -100,8 +101,18 @@ export function useWicklessData(
 
   // Decoupled debounced mux sub-account lookup with cancellation guard
   useEffect(() => {
-    setMuxLpTotal(null);
-    if (muxIdBigInt === null) return;
+    const muxKey = muxIdBigInt === null ? "" : `${contractId}:${muxIdBigInt.toString()}`;
+    const keyChanged = prevMuxKeyRef.current !== muxKey;
+    prevMuxKeyRef.current = muxKey;
+
+    if (muxIdBigInt === null) {
+      setMuxLpTotal(null);
+      return;
+    }
+    if (keyChanged) {
+      setMuxLpTotal(null);
+    }
+
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void readContract<bigint>(contractId, "get_mux_lp_total", [scU64(muxIdBigInt)], walletPub)
@@ -109,7 +120,7 @@ export function useWicklessData(
           if (!cancelled) setMuxLpTotal(val);
         })
         .catch(() => {
-          if (!cancelled) setMuxLpTotal(null);
+          if (!cancelled && keyChanged) setMuxLpTotal(null);
         });
     }, 220);
     return () => {
@@ -242,7 +253,9 @@ export function useWicklessData(
             userBucketShares: stillMatchesWallet ? { ...prev.userBucketShares, ...userBucketShares } : {},
             userPredictionPositions: stillMatchesWallet
               ? userPredictionPositions !== null
-                ? userPredictionPositions
+                ? predictions.length >= predCount
+                  ? userPredictionPositions
+                  : { ...prev.userPredictionPositions, ...userPredictionPositions }
                 : prev.userPredictionPositions
               : {},
             userLpShares: stillMatchesWallet ? (userLpRes.ok ? userLpRes.value : prev.userLpShares) : 0n,
