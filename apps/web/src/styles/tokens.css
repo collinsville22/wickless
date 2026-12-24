@@ -1,0 +1,90 @@
+:root {
+  color-scheme: light;
+
+  /* 60% Warm Paper Canvas & Surface Elevation */
+  --canvas: #f6f5f0;
+  --canvas: oklch(0.968 0.008 92);
+  --surface: #ffffff;
+  --surface: oklch(1 0 0);
+  --surface-subtle: #efede6;
+  --surface-subtle: oklch(0.944 0.011 90);
+  --surface-hover: #f9f8f4;
+  --surface-glass: rgba(246, 245, 240, 0.88);
+
+  /* 30% Structural Ink & Hairlines (WCAG AA >= 4.5:1) */
+  --ink: #141413;
+  --ink: oklch(0.185 0.004 90);
+  --ink-secondary: #4e4b45;
+  --ink-muted: #66625a;
+  --border-subtle: rgba(20, 20, 19, 0.08);
+  --border-default: #e2ded3;
+  --border-strong: #c6bfb0;
+
+  /* <=10% Semantic Signal Ink ONLY */
+  --long: #0c7a4b;
+  --long-soft: #e6f5ee;
+  --long-border: rgba(12, 122, 75, 0.24);
+
+  --short: #c83219;
+  --short-soft: #fdece9;
+  --short-border: rgba(200, 50, 25, 0.24);
+
+  --warn: #a64b08;
+  --warn-soft: #fef3c7;
+  --warn-border: rgba(166, 75, 8, 0.28);
+
+  --pq: #1d4ed8;
+  --pq-soft: #eaf0ff;
+  --pq-border: rgba(29, 78, 216, 0.24);
+
+  --focus-ring: #141413;
+
+  /* Typography */
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Type Scale */
+  --text-kpi: 1.75rem;
+  --text-h2: 1.125rem;
+  --text-body: 0.875rem;
+  --text-sm: 0.8125rem;
+  --text-micro: 0.75rem;
+
+  /* 4px Spacing Grid */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* Concentric Radii */
+  --r-panel: 14px;
+  --r-control: 10px;
+  --r-inner: 6px;
+  --r-pill: 999px;
+
+  /* Subtle Daylight Elevation */
+  --shadow-ticket: 0 1px 2px rgba(20, 20, 19, 0.04), 0 8px 24px -8px rgba(20, 20, 19, 0.06);
+  --shadow-popover: 0 4px 16px -4px rgba(20, 20, 19, 0.11), 0 1px 2px rgba(20, 20, 19, 0.05);
+
+  /* Emil Kowalski / Apple Motion Tokens */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --t-press: 120ms;
+  --t-ui: 180ms;
+  --t-tray: 240ms;
+
+  /* Layout Geometry */
+  --shell-max: 1180px;
+  --topbar-h: 56px;
+  --ticket-w: 368px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --surface-glass: #f6f5f0;
+  }
+}

@@ -2,7 +2,10 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as Freighter from "@stellar/freighter-api";
 import * as StellarSdk from "@stellar/stellar-sdk";
 
+export { formatUsdE7, formatXlm, xlmToStroops } from "./format";
+
 export const TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
+export const TESTNET_HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 export const EXPLORER_TX_BASE = "https://stellar.expert/explorer/testnet/tx/";
 export const EXPLORER_CONTRACT_BASE = "https://stellar.expert/explorer/testnet/contract/";
@@ -16,11 +19,37 @@ export interface OracleQuote {
   latest_ts: bigint;
 }
 
+export interface OracleEndpoints {
+  reflector_cex: string;
+  reflector_pulse: string;
+  reflector_fx: string;
+  redstone_btc: string;
+  redstone_eth: string;
+  use_live_oracles: boolean;
+}
+
+export interface PoolConfig {
+  token: string;
+  admin: string;
+  pq_referees: Uint8Array[];
+  oracles: OracleEndpoints;
+  max_spread_bps: bigint;
+  max_stale_sec: bigint;
+  base_fee_bps: bigint;
+  bond_amount: bigint;
+  challenge_window_sec: bigint;
+  paused: boolean;
+  anomaly_until: bigint;
+}
+
 export interface PoolState {
   lp_xlm: bigint;
   lp_total_shares: bigint;
   fee_reserve_xlm: bigint;
   ema_depth_xlm: bigint;
+  ema_depth_ts: bigint;
+  peak_lp_xlm_10m: bigint;
+  peak_lp_ts: bigint;
   total_bucket_xlm: bigint;
   total_exposure_xlm: bigint;
   total_prediction_xlm: bigint;
@@ -64,6 +93,8 @@ export interface PredictionMarket {
   proposer_bond: bigint;
   proposal_ts: bigint;
   disputed: boolean;
+  challenger?: string;
+  challenger_bond?: bigint;
 }
 
 export interface PqVaultLock {
@@ -91,24 +122,6 @@ export interface WalletSession {
 
 const DEMO_STORAGE_KEY = "wickless_demo_secret_v1";
 const PQ_STORAGE_KEY = "wickless_pq_keypair_v1";
-
-export function formatXlm(stroops: bigint, decimals = 2): string {
-  const neg = stroops < 0n;
-  const abs = neg ? -stroops : stroops;
-  const whole = abs / 10_000_000n;
-  const frac = (abs % 10_000_000n).toString().padStart(7, "0").slice(0, decimals);
-  return `${neg ? "-" : ""}${whole.toLocaleString()}.${frac}`;
-}
-
-export function formatUsdE7(priceE7: bigint, decimals = 2): string {
-  const whole = priceE7 / 10_000_000n;
-  const frac = (priceE7 % 10_000_000n).toString().padStart(7, "0").slice(0, decimals);
-  return `$${whole.toLocaleString()}.${frac}`;
-}
-
-export function xlmToStroops(xlm: number): bigint {
-  return BigInt(Math.round(xlm * 10_000_000));
-}
 
 export function encodeMuxedContractW(contractId: string, muxId: bigint): string {
   const rawContract = Buffer.from(StellarSdk.StrKey.decodeContract(contractId));
@@ -151,6 +164,22 @@ export function encodeMuxedContractW(contractId: string, muxId: bigint): string 
   return out;
 }
 
+async function fundViaFriendbot(publicKey: string): Promise<void> {
+  try {
+    await rpcServer.getAccount(publicKey);
+    return;
+  } catch {
+    // Account does not exist on Testnet yet — drip via Friendbot
+  }
+  const res = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(publicKey)}`);
+  if (!res.ok) {
+    const txt = await res.text();
+    if (!txt.includes("createAccountAlreadyExist")) {
+      throw new Error(`Friendbot funding failed: ${txt.slice(0, 120)}`);
+    }
+  }
+}
+
 export async function ensureDemoWallet(): Promise<WalletSession> {
   let secret = localStorage.getItem(DEMO_STORAGE_KEY);
   let kp: StellarSdk.Keypair;
@@ -167,33 +196,45 @@ export async function ensureDemoWallet(): Promise<WalletSession> {
     secret = kp.secret();
     localStorage.setItem(DEMO_STORAGE_KEY, secret);
   }
+  await fundViaFriendbot(kp.publicKey());
+  return { mode: "demo", publicKey: kp.publicKey(), demoSecret: kp.secret() };
+}
 
-  // Ensure account exists & funded on Testnet via Friendbot
-  try {
-    await rpcServer.getAccount(kp.publicKey());
-  } catch {
-    const res = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(kp.publicKey())}`);
-    if (!res.ok) {
-      const txt = await res.text();
-      if (!txt.includes("createAccountAlreadyExist")) {
-        throw new Error(`Friendbot funding failed: ${txt.slice(0, 120)}`);
-      }
-    }
-  }
-
+export async function resetDemoWallet(): Promise<WalletSession> {
+  const kp = StellarSdk.Keypair.random();
+  localStorage.setItem(DEMO_STORAGE_KEY, kp.secret());
+  await fundViaFriendbot(kp.publicKey());
   return { mode: "demo", publicKey: kp.publicKey(), demoSecret: kp.secret() };
 }
 
 export async function connectFreighterWallet(): Promise<WalletSession> {
   const conn = await Freighter.isConnected();
   if (!conn.isConnected) {
-    throw new Error("Freighter extension not detected. Use Demo Sponsor mode for 1-click Testnet testing.");
+    throw new Error("Freighter extension not detected. Install Freighter or choose Demo Sponsor for 1-click Testnet testing.");
   }
   const access = await Freighter.requestAccess();
   if (access.error || !access.address) {
-    throw new Error(access.error || "Freighter access denied");
+    throw new Error(access.error || "Freighter access was declined.");
   }
   return { mode: "freighter", publicKey: access.address };
+}
+
+export async function readAccountXlmBalance(publicKey: string): Promise<bigint | null> {
+  try {
+    const res = await fetch(`${TESTNET_HORIZON_URL}/accounts/${encodeURIComponent(publicKey)}`);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      balances?: Array<{ asset_type: string; balance: string }>;
+    };
+    const native = json.balances?.find((b) => b.asset_type === "native");
+    if (!native) return 0n;
+    const [wholeStr, fracStr = ""] = native.balance.split(".");
+    const whole = BigInt(wholeStr || "0");
+    const frac = BigInt(fracStr.padEnd(7, "0").slice(0, 7));
+    return whole * 10_000_000n + frac;
+  } catch {
+    return null;
+  }
 }
 
 export function getOrCreatePqKeypair(): { publicKey: Uint8Array; secretKey: Uint8Array } {
@@ -234,7 +275,6 @@ export function signPqVaultAction(
   nonceBuf.writeBigUInt64BE(nonce);
   const tagBuf = Buffer.from([actionTag]);
 
-  // 128-bit signed big-endian two's complement
   const amtBuf = Buffer.alloc(16);
   const mask64 = (1n << 64n) - 1n;
   const hi = (amountOrShares >> 64n) & mask64;
@@ -318,8 +358,7 @@ export async function invokeContract(
     throw new Error(`Transaction rejected: ${JSON.stringify(sendRes.errorResult)}`);
   }
 
-  // Poll getTransaction for finality (~5s)
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 24; i++) {
     await new Promise((r) => setTimeout(r, 1500));
     const status = await rpcServer.getTransaction(sendRes.hash);
     if (status.status === "SUCCESS") {
@@ -347,6 +386,10 @@ export function scStr(s: string): StellarSdk.xdr.ScVal {
 
 export function scI128(n: bigint): StellarSdk.xdr.ScVal {
   return StellarSdk.nativeToScVal(n, { type: "i128" });
+}
+
+export function scVecI128(values: bigint[]): StellarSdk.xdr.ScVal {
+  return StellarSdk.xdr.ScVal.scvVec(values.map((v) => scI128(v)));
 }
 
 export function scU32(n: number): StellarSdk.xdr.ScVal {
