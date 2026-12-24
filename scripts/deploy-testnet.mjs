@@ -81,8 +81,15 @@ function hexOf(u8) {
 }
 
 function encodeMuxedContractW(contractId, muxIdBigInt) {
+  if (typeof StellarSdk.StrKey.encodeMuxedContract === "function") {
+    const raw = Buffer.from(StellarSdk.StrKey.decodeContract(contractId));
+    const buf = Buffer.alloc(40);
+    raw.copy(buf, 0);
+    buf.writeBigUInt64BE(BigInt(muxIdBigInt), 32);
+    return StellarSdk.StrKey.encodeMuxedContract(buf);
+  }
   // CAP-0084: Contract ID raw 32 bytes + 8-byte big-endian u64 ID, StrKey version byte (22 << 3 = 176 => 'W')
-  const rawContract = StellarSdk.StrKey.decodeContract(contractId);
+  const rawContract = Buffer.from(StellarSdk.StrKey.decodeContract(contractId));
   const payload = Buffer.alloc(40);
   rawContract.copy(payload, 0);
   payload.writeBigUInt64BE(BigInt(muxIdBigInt), 32);
