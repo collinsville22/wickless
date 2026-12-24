@@ -7,7 +7,6 @@ import { ReceiptTone } from "./ReceiptToast";
 export interface ActivityEntry {
   id: string;
   tsSec: number;
-  label: string;
   tone: ReceiptTone;
   title: string;
   detail: string;

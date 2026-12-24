@@ -219,8 +219,6 @@ export const Header: React.FC<HeaderProps> = ({
                     ? "loading"
                     : status === "ready" && liveFeedCount === HEALTH_FEEDS.length
                     ? "live"
-                    : liveFeedCount > 0
-                    ? "warn"
                     : "warn"
                 }`}
                 aria-hidden="true"

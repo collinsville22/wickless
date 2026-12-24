@@ -334,7 +334,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
           </div>
         </section>
 
-        {/* Consolidated Single Tabbed Lower Audit Region (No stacked white panels!) */}
+        {/* Pool exposure and solvency tabs */}
         <section className="stage-section" aria-label="Pool exposure and solvency audit">
           <div style={{ marginBottom: "14px" }}>
             <SlidingTabs

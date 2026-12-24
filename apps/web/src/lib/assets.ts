@@ -40,7 +40,7 @@ export const ORACLE_CATALOG: readonly CatalogAsset[] = [
   { symbol: "ARS", name: "Argentine Peso", category: "fx", source: "fx" },
 ];
 
-export const CATALOG_BY_SYMBOL: Record<string, CatalogAsset> = Object.fromEntries(
+const CATALOG_BY_SYMBOL: Record<string, CatalogAsset> = Object.fromEntries(
   ORACLE_CATALOG.map((a) => [a.symbol, a])
 );
 

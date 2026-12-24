@@ -2,11 +2,11 @@
 export const BPS_DENOM = 10_000n;
 export const VIRTUAL_SHARES = 1_000n;
 export const VIRTUAL_ASSETS = 1_000n;
-export const MAX_EXPOSURE_BPS = 8_000n;
-export const MAX_SLEW_BPS_PER_SEC = 500n; // 5% per second max
-export const MAX_SLEW_SEC = 5n; // max 5s => +/- 25% per single update
-export const MAX_TWIST_BPS = 2_500n; // +/- 25% max deviation from 300s EMA
-export const EMA_WINDOW_SEC = 300n;
+const MAX_EXPOSURE_BPS = 8_000n;
+const MAX_SLEW_BPS_PER_SEC = 500n; // 5% per second max
+const MAX_SLEW_SEC = 5n; // max 5s => +/- 25% per single update
+const MAX_TWIST_BPS = 2_500n; // +/- 25% max deviation from 300s EMA
+const EMA_WINDOW_SEC = 300n;
 export const GAS_BUFFER_STROOPS = 20_000_000n; // 2 XLM reserved for Testnet fees/base reserve
 
 export function computeMintShares(depositAssets: bigint, totalShares: bigint, totalAssets: bigint): bigint {

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-label="WICKLESS Unified Earn Pool architecture combining Leveraged Tokens and Prediction Markets">
+  <defs>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#126B46"/>
+    </marker>
+    <marker id="arrowInk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#5A625E"/>
+    </marker>
+    <filter id="softShadow" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="6" flood-color="#141615" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- Ground -->
+  <rect width="960" height="420" rx="16" fill="#F6F5F0"/>
+  <rect x="0.5" y="0.5" width="959" height="419" rx="15.5" fill="none" stroke="#E2DFD7"/>
+
+  <!-- Header -->
+  <text x="36" y="40" font-family="Inter, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5A625E">UNIFIED LIQUIDITY ARCHITECTURE · SINGLE SOROBAN CONTRACT (52.0 KiB WASM)</text>
+  <text x="36" y="66" font-family="Inter, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#141615">One XLM pool backs leveraged tokens and earns from prediction markets</text>
+
+  <!-- LEFT COLUMN: Two Product Engines -->
+  <!-- Box A: Leveraged Tokens -->
+  <g transform="translate(36, 94)">
+    <rect width="252" height="132" rx="12" fill="#FFFFFF" stroke="#E2DFD7" filter="url(#softShadow)"/>
+    <rect x="14" y="14" width="124" height="22" rx="11" fill="#E8F3EE"/>
+    <text x="26" y="29" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#126B46">TRADE · 20 ASSETS</text>
+    <text x="16" y="56" font-family="Inter, sans-serif" font-size="15.5" font-weight="700" fill="#141615">Leveraged Tokens</text>
+    <text x="16" y="76" font-family="Inter, sans-serif" font-size="12" fill="#5A625E">+2x / +3x / -2x / -3x · 0 liquidations</text>
+    <text x="16" y="95" font-family="Inter, sans-serif" font-size="12" fill="#5A625E">BTC, ETH, SOL, XLM, Gold, FX</text>
+    <text x="16" y="116" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#126B46">0.15% base + spread/2 + lag fee</text>
+  </g>
+
+  <!-- Box B: Permissionless Predictions -->
+  <g transform="translate(36, 250)">
+    <rect width="252" height="132" rx="12" fill="#FFFFFF" stroke="#E2DFD7" filter="url(#softShadow)"/>
+    <rect x="14" y="14" width="144" height="22" rx="11" fill="#EEF0FB"/>
+    <text x="26" y="29" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#4338CA">PREDICT · 3 FORMATS</text>
+    <text x="16" y="56" font-family="Inter, sans-serif" font-size="15.5" font-weight="700" fill="#141615">Prediction Markets</text>
+    <text x="16" y="76" font-family="Inter, sans-serif" font-size="12" fill="#5A625E">Up/Down · 2-8 Ranges · Bonded Events</text>
+    <text x="16" y="95" font-family="Inter, sans-serif" font-size="12" fill="#5A625E">Oracle-settled or 50 XLM optimistic</text>
+    <text x="16" y="116" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#4338CA">1.00% parimutuel fee · 24h refund</text>
+  </g>
+
+  <!-- Arrows Left -> Center -->
+  <path d="M 288 160 C 322 160, 320 202, 352 202" fill="none" stroke="#126B46" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+  <path d="M 288 316 C 322 316, 320 274, 352 274" fill="none" stroke="#126B46" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+  <rect x="292" y="224" width="56" height="26" rx="13" fill="#E8F3EE" stroke="#B9DFCE"/>
+  <text x="320" y="241" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#126B46">80% fee</text>
+
+  <!-- CENTER COLUMN: Unified Earn Pool -->
+  <g transform="translate(360, 94)">
+    <rect width="280" height="288" rx="14" fill="#141615" filter="url(#softShadow)"/>
+    <rect x="18" y="18" width="160" height="24" rx="12" fill="#1F3B2E"/>
+    <text x="30" y="34" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#6EE7B7">UNIFIED EARN POOL</text>
+
+    <text x="18" y="68" font-family="Inter, sans-serif" font-size="19" font-weight="700" fill="#FFFFFF">Single Shared XLM Vault</text>
+    <text x="18" y="89" font-family="Inter, sans-serif" font-size="12" fill="#B6BDB8">One LP token earns yield from both desks.</text>
+
+    <!-- Guardrail Rows -->
+    <g transform="translate(18, 108)">
+      <rect width="244" height="36" rx="8" fill="#1E2220"/>
+      <text x="12" y="22" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#6EE7B7">80%</text>
+      <text x="48" y="22" font-family="Inter, sans-serif" font-size="12" fill="#E6EAE7">Hard exposure safety cap</text>
+    </g>
+
+    <g transform="translate(18, 152)">
+      <rect width="244" height="36" rx="8" fill="#1E2220"/>
+      <text x="12" y="22" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#6EE7B7">20%</text>
+      <text x="48" y="22" font-family="Inter, sans-serif" font-size="12" fill="#E6EAE7">Always-idle instant exit reserve</text>
+    </g>
+
+    <g transform="translate(18, 196)">
+      <rect width="244" height="36" rx="8" fill="#1E2220"/>
+      <text x="12" y="22" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#FBBF24">30m</text>
+      <text x="48" y="22" font-family="Inter, sans-serif" font-size="12" fill="#E6EAE7">Slow-up / instant-down depth EMA</text>
+    </g>
+
+    <g transform="translate(18, 240)">
+      <rect width="244" height="36" rx="8" fill="#1E2220"/>
+      <text x="12" y="22" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#F87171">-8%</text>
+      <text x="48" y="22" font-family="Inter, sans-serif" font-size="12" fill="#E6EAE7">10m loss auto-pauses buys 5m</text>
+    </g>
+  </g>
+
+  <!-- Arrows Center -> Right -->
+  <path d="M 640 160 L 680 160" fill="none" stroke="#5A625E" stroke-width="2" marker-end="url(#arrowInk)"/>
+  <path d="M 640 264 L 680 264" fill="none" stroke="#5A625E" stroke-width="2" marker-end="url(#arrowInk)"/>
+  <path d="M 640 344 L 680 344" fill="none" stroke="#5A625E" stroke-width="2" marker-end="url(#arrowInk)"/>
+
+  <!-- RIGHT COLUMN: Solvency, Oracle Guard & CAP-0084 -->
+  <g transform="translate(688, 94)">
+    <!-- Box 1: Multi-Oracle Price Guard -->
+    <rect width="236" height="92" rx="12" fill="#FFFFFF" stroke="#E2DFD7"/>
+    <text x="16" y="26" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#126B46">LIVE MULTI-ORACLE GUARD</text>
+    <text x="16" y="48" font-family="Inter, sans-serif" font-size="13.5" font-weight="700" fill="#141615">Reflector + RedStone</text>
+    <text x="16" y="68" font-family="Inter, sans-serif" font-size="11.5" fill="#5A625E">Medianized on-chain. Reverts on</text>
+    <text x="16" y="82" font-family="Inter, sans-serif" font-size="11.5" fill="#5A625E">stale or &gt;3% divergent feeds.</text>
+
+    <!-- Box 2: CAP-0084 Muxed Accounts -->
+    <rect y="106" width="236" height="84" rx="12" fill="#FFFFFF" stroke="#E2DFD7"/>
+    <text x="16" y="132" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#4338CA">PROTOCOL 30 · CAP-0084</text>
+    <text x="16" y="153" font-family="Inter, sans-serif" font-size="13.5" font-weight="700" fill="#141615">W... Muxed Sub-Accounts</text>
+    <text x="16" y="173" font-family="Inter, sans-serif" font-size="11.5" fill="#5A625E">Desk attribution (#42, #101, #777).</text>
+
+    <!-- Box 3: Conservation Invariant -->
+    <rect y="204" width="236" height="84" rx="12" fill="#E8F3EE" stroke="#B9DFCE"/>
+    <text x="16" y="230" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#126B46">0-STROOP CONSERVATION</text>
+    <text x="16" y="250" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#141615">SAC ≥ LP + Buckets +</text>
+    <text x="16" y="267" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600" fill="#141615">Preds + Reserve + Bonds</text>
+  </g>
+</svg>

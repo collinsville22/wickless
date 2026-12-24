@@ -170,7 +170,6 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
       const sh = userBucketShares[selectedBucketId] ?? 0n;
       setAmountInput(stroopsToInputString(sh, 7));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBucketId]);
 
   useEffect(() => {
@@ -181,7 +180,6 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     const syncedChanged = lastSyncedAt !== null && lastSyncedAt !== lastTapeSyncRef.current;
     lastTapeSyncRef.current = lastSyncedAt;
     loadTape(syncedChanged);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intelTab, contractId, nativeTokenId, lastSyncedAt]);
 
   const filteredTape = useMemo(() => {

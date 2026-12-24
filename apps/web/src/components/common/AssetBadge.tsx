@@ -6,8 +6,7 @@ interface AssetBadgeProps {
 }
 
 /**
- * Monochrome Mineral Disc (Zero Rainbow Pastel Squares).
- * Unified #eeeeea circular disc + hairline ring + opaque #111113 vector symbol.
+ * Monochrome mineral disc asset badge.
  */
 export const AssetBadge: React.FC<AssetBadgeProps> = ({ symbol, size = 26 }) => {
   const sym = symbol.toUpperCase();

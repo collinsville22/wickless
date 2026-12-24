@@ -174,7 +174,6 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
     const syncedChanged = lastSyncedAt !== null && lastSyncedAt !== lastTapeSyncRef.current;
     lastTapeSyncRef.current = lastSyncedAt;
     loadTape(syncedChanged);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailTab, contractId, nativeTokenId, lastSyncedAt]);
 
   const filteredTape = useMemo(() => {

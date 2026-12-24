@@ -5,7 +5,7 @@ pub const TTL_THRESHOLD: u32 = 518_400; // ~30 days
 pub const TTL_EXTEND_TO: u32 = 2_592_000; // ~150 days
 
 pub const BPS_DENOM: i128 = 10_000;
-#[allow(dead_code)]
+#[cfg(test)]
 pub const PRICE_SCALE: i128 = 10_000_000; // 1e7 fixed-point USD price
 pub const VIRTUAL_SHARES: i128 = 1_000;
 pub const VIRTUAL_ASSETS: i128 = 1_000;

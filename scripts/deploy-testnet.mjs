@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
  * WICKLESS — Live Stellar Testnet (Protocol 30) Deployment & End-to-End Verification Script
- * Runs inside GitHub Codespaces (zero local PC builds).
  */
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";

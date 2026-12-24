@@ -25,7 +25,7 @@ export function stroopsToInputString(stroops: bigint, maxDecimals = 4): string {
   return frac.length > 0 ? `${whole.toString()}.${frac}` : whole.toString();
 }
 
-export function formatUsdE7(priceE7: bigint, decimals = 2): string {
+function formatUsdE7(priceE7: bigint, decimals = 2): string {
   const neg = priceE7 < 0n;
   const abs = neg ? -priceE7 : priceE7;
   const whole = abs / 10_000_000n;

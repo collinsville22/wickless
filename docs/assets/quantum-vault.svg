@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="WICKLESS Protocol 30 Post-Quantum ML-DSA-65 Vault Lock">
+  <defs>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#C23B2B"/>
+    </marker>
+    <marker id="arrIndigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#126B46"/>
+    </marker>
+  </defs>
+
+  <!-- Paper Ground -->
+  <rect width="960" height="360" rx="16" fill="#F6F5F0"/>
+  <rect x="0.5" y="0.5" width="959" height="359" rx="15.5" fill="none" stroke="#E2DFD7"/>
+
+  <!-- Header -->
+  <text x="36" y="40" font-family="Inter, -apple-system, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2" fill="#4338CA">STELLAR PROTOCOL 30 · CAP-0087 · NIST FIPS 204 ML-DSA-65</text>
+  <text x="36" y="66" font-family="Inter, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#141615">Quantum Vault Lock: Even a stolen wallet key cannot drain your LP or tokens</text>
+
+  <!-- LANE 1: ATTACKER (BLOCKED) -->
+  <g transform="translate(36, 96)">
+    <rect width="888" height="104" rx="12" fill="#FFFFFF" stroke="#F0C2BA"/>
+    <rect x="16" y="14" width="154" height="22" rx="11" fill="#FCECE9"/>
+    <text x="28" y="29" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#C23B2B">STOLEN ED25519 KEY</text>
+
+    <!-- Step 1 -->
+    <rect x="16" y="46" width="234" height="44" rx="8" fill="#FAF9F5" stroke="#E2DFD7"/>
+    <text x="28" y="65" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#141615">Calls withdraw_lp / sell_token</text>
+    <text x="28" y="81" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#747B76">or tries to overwrite PQ key</text>
+
+    <line x1="250" y1="68" x2="314" y2="68" stroke="#C23B2B" stroke-width="2" marker-end="url(#arrRed)"/>
+
+    <!-- Step 2 -->
+    <rect x="322" y="46" width="256" height="44" rx="8" fill="#FAF9F5" stroke="#E2DFD7"/>
+    <text x="334" y="65" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#141615">Contract checks PQ Vault Lock</text>
+    <text x="334" y="81" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#747B76">pq_sig == None or wrong pubkey</text>
+
+    <line x1="578" y1="68" x2="642" y2="68" stroke="#C23B2B" stroke-width="2" marker-end="url(#arrRed)"/>
+
+    <!-- Step 3 -->
+    <rect x="650" y="34" width="222" height="56" rx="10" fill="#FCECE9" stroke="#F0C2BA"/>
+    <text x="666" y="57" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="700" fill="#C23B2B">BLOCKED ON-CHAIN</text>
+    <text x="666" y="76" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#8C2A1E">Error #15 · VaultLocked</text>
+  </g>
+
+  <!-- LANE 2: OWNER WITH ML-DSA-65 (VERIFIED) -->
+  <g transform="translate(36, 218)">
+    <rect width="888" height="114" rx="12" fill="#FFFFFF" stroke="#C7D2FE"/>
+    <rect x="16" y="14" width="248" height="22" rx="11" fill="#EEF0FB"/>
+    <text x="28" y="29" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="700" fill="#4338CA">OWNER WITH ML-DSA-65 KEYPAIR</text>
+
+    <!-- Step 1 -->
+    <rect x="16" y="46" width="246" height="54" rx="8" fill="#F5F6FE" stroke="#C7D2FE"/>
+    <text x="28" y="66" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#141615">Signs in browser (0 backend)</text>
+    <text x="28" y="84" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#4338CA">3,309 B sig · action + bucket + nonce</text>
+
+    <line x1="262" y1="73" x2="314" y2="73" stroke="#4338CA" stroke-width="2" marker-end="url(#arrIndigo)"/>
+
+    <!-- Step 2 -->
+    <rect x="322" y="46" width="276" height="54" rx="8" fill="#141615"/>
+    <text x="334" y="66" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="700" fill="#A5B4FC">env.crypto().ml_dsa_65_verify()</text>
+    <text x="334" y="84" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" fill="#B6BDB8">1,952 B PK · ctx: WICKLESS-V1-PQ-VAULT</text>
+
+    <line x1="598" y1="73" x2="642" y2="73" stroke="#126B46" stroke-width="2" marker-end="url(#arrEmerald)"/>
+
+    <!-- Step 3 -->
+    <rect x="650" y="40" width="222" height="60" rx="10" fill="#E8F3EE" stroke="#B9DFCE"/>
+    <text x="666" y="64" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="700" fill="#126B46">VERIFIED &amp; RELEASED</text>
+    <text x="666" y="83" font-family="Inter, sans-serif" font-size="11.5" fill="#2A4D3E">Nonce bumped · Replay-proof</text>
+  </g>
+</svg>

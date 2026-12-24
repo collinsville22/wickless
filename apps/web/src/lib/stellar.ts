@@ -3,16 +3,14 @@ import * as Freighter from "@stellar/freighter-api";
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { getAssetMeta } from "./assets";
 
-export { formatSmartUsdE7, formatUsdE7, formatXlm, xlmToStroops } from "./format";
-
 export const TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
 export const TESTNET_HORIZON_URL = "https://horizon-testnet.stellar.org";
-export const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
+const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 export const EXPLORER_TX_BASE = "https://stellar.expert/explorer/testnet/tx/";
 export const EXPLORER_CONTRACT_BASE = "https://stellar.expert/explorer/testnet/contract/";
 
-export const REFLECTOR_CEX_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
-export const REFLECTOR_FX_ID = "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W";
+const REFLECTOR_CEX_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+const REFLECTOR_FX_ID = "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W";
 
 export const rpcServer = new StellarSdk.rpc.Server(TESTNET_RPC_URL);
 
@@ -388,7 +386,7 @@ export async function readContract<T>(
 }
 
 // --- Direct Reflector SEP-40 Readers (Live On-Chain Prices & Historical Ticks) ---
-export function scSep40Other(sym: string): StellarSdk.xdr.ScVal {
+function scSep40Other(sym: string): StellarSdk.xdr.ScVal {
   return StellarSdk.xdr.ScVal.scvVec([
     StellarSdk.nativeToScVal("Other", { type: "symbol" }),
     StellarSdk.nativeToScVal(sym, { type: "symbol" }),

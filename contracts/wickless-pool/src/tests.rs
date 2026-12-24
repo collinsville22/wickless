@@ -259,7 +259,7 @@ fn test_pq_vault_blocks_unsigned_withdrawal() {
         pool.try_withdraw_lp(&lp, &shares, &None),
         Err(Ok(Error::VaultLocked))
     );
-    // C-1 regression: Ed25519 alone CANNOT overwrite an already-locked PQ Vault key!
+    // Ed25519 alone cannot overwrite an already-locked PQ Vault key
     let attacker_pk = BytesN::from_array(&env, &[9u8; 1952]);
     assert_eq!(
         pool.try_enable_pq_vault(&lp, &attacker_pk),
@@ -355,7 +355,7 @@ fn test_dispute_timeout_refunds_bonds_and_blocks_self_challenge() {
     env.ledger().set_timestamp(now + 40);
     pool.propose_event_outcome(&alice, &ev, &0);
 
-    // H-3: Proposer cannot self-challenge
+    // Proposer cannot self-challenge
     assert_eq!(
         pool.try_challenge_event_outcome(&alice, &ev),
         Err(Ok(Error::Unauthorized))
@@ -389,19 +389,19 @@ fn test_depth_ema_flash_lp_guard_and_anomaly_withdraw_safety() {
     pool.deposit_lp(&lp1, &10_000_0000000);
     let btc3l = pool.launch_token(&admin, &Symbol::new(&env, "BTC3L"), &Symbol::new(&env, "BTC"), &3);
 
-    // H-5: After 40 minutes of inactivity, huge flash-LP deposit MUST NOT instantaneously jump ema_depth_xlm!
+    // After 40 minutes of inactivity, a large flash-LP deposit cannot jump ema_depth_xlm
     let t2 = env.ledger().timestamp() + 2_400;
     env.ledger().set_timestamp(t2);
     pool.set_test_price(&Symbol::new(&env, "BTC"), &(95_000 * PRICE_SCALE), &10, &3, &t2);
     let flash_shares = pool.deposit_lp(&lp2, &50_000_0000000);
     assert_eq!(pool.get_state().ema_depth_xlm, 10_000_0000000);
 
-    // H-6: Withdrawing LP principal MUST NOT trigger AnomalyPauseTriggered DoS!
+    // Withdrawing LP principal must not trigger the anomaly circuit-breaker
     pool.withdraw_lp(&lp2, &flash_shares, &None);
     pool.sync_token(&btc3l);
     assert_eq!(pool.get_config().anomaly_until, 0);
 
-    // H-2: Full bucket exit leaves 0 dust and 0 phantom exposure
+    // Full bucket exit leaves zero dust and zero phantom exposure
     let s = pool.buy_token(&trader, &btc3l, &200_0000000);
     let t3 = env.ledger().timestamp() + 10;
     env.ledger().set_timestamp(t3);
@@ -410,7 +410,7 @@ fn test_depth_ema_flash_lp_guard_and_anomaly_withdraw_safety() {
     assert_eq!(pool.get_bucket(&btc3l).bucket_xlm, 0);
     assert_eq!(pool.get_state().total_exposure_xlm, 0);
 
-    // M-1: Admin pause & fee reserve sweep preserve conservation
+    // Admin pause and fee reserve sweep preserve conservation
     pool.set_paused(&true);
     assert_eq!(
         pool.try_buy_token(&trader, &btc3l, &50_0000000),

@@ -1476,7 +1476,7 @@
   word-break: break-word;
 }
 
-/* === Claimable Alert Rail (Only rendered if user has claimable winnings!) === */
+/* === Claimable Alert Rail === */
 .claim-banner {
   margin-bottom: var(--s-4);
   padding: 9px var(--s-4);

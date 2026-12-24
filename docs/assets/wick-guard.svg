@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-label="WICKLESS 3x anti-wick survival vs Classic 5x Perpetual liquidation">
+  <defs>
+    <linearGradient id="wlFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#126B46" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#126B46" stop-opacity="0.00"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="6" flood-color="#141615" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- Swiss Mineral Paper Ground -->
+  <rect width="960" height="400" rx="16" fill="#F6F5F0"/>
+  <rect x="0.5" y="0.5" width="959" height="399" rx="15.5" fill="none" stroke="#E2DFD7"/>
+
+  <!-- Header -->
+  <text x="36" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5A625E">FLASH-WICK STRESS TEST · -18% ONE-SECOND DROP &amp; REBOUND</text>
+  <text x="36" y="68" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#141615">Why WICKLESS survives the wick that wipes out perp traders</text>
+
+  <!-- Legend Pills -->
+  <g transform="translate(600, 48)">
+    <rect x="0" y="0" width="164" height="28" rx="14" fill="#E8F3EE" stroke="#B9DFCE"/>
+    <circle cx="15" cy="14" r="4.5" fill="#126B46"/>
+    <text x="27" y="18" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#126B46">WICKLESS +3x Token</text>
+
+    <rect x="176" y="0" width="148" height="28" rx="14" fill="#FCECE9" stroke="#F0C2BA"/>
+    <circle cx="191" cy="14" r="4.5" fill="#C23B2B"/>
+    <text x="203" y="18" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#C23B2B">Classic 5x Perp</text>
+  </g>
+
+  <!-- Chart Card -->
+  <rect x="36" y="92" width="600" height="272" rx="12" fill="#FFFFFF" stroke="#E2DFD7" filter="url(#cardShadow)"/>
+
+  <!-- Y Grid & Labels -->
+  <g font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, monospace" font-size="11" fill="#747B76">
+    <line x1="92" y1="126" x2="608" y2="126" stroke="#ECEAE3"/>
+    <text x="82" y="130" text-anchor="end">100%</text>
+
+    <line x1="92" y1="180" x2="608" y2="180" stroke="#F1EFE8"/>
+    <text x="82" y="184" text-anchor="end">75%</text>
+
+    <line x1="92" y1="234" x2="608" y2="234" stroke="#F1EFE8"/>
+    <text x="82" y="238" text-anchor="end">50%</text>
+
+    <line x1="92" y1="288" x2="608" y2="288" stroke="#F1EFE8"/>
+    <text x="82" y="292" text-anchor="end">25%</text>
+
+    <line x1="92" y1="334" x2="608" y2="334" stroke="#E2DFD7"/>
+    <text x="82" y="338" text-anchor="end" fill="#C23B2B" font-weight="600">0%</text>
+  </g>
+
+  <!-- Flash Wick Highlight Band -->
+  <rect x="190" y="114" width="62" height="220" fill="#C23B2B" fill-opacity="0.06" rx="4"/>
+  <text x="221" y="110" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10" font-weight="600" fill="#C23B2B">-18% WICK</text>
+
+  <!-- X Axis Ticks -->
+  <g font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" fill="#747B76">
+    <text x="92" y="354" text-anchor="middle">t=0s</text>
+    <text x="221" y="354" text-anchor="middle" fill="#141615" font-weight="600">t=1s</text>
+    <text x="350" y="354" text-anchor="middle">t=30s</text>
+    <text x="479" y="354" text-anchor="middle">t=2m</text>
+    <text x="608" y="354" text-anchor="middle">t=5m</text>
+  </g>
+
+  <!-- Underlying Spot Line (Dashed) -->
+  <path d="M 92 126 L 160 126 L 221 165 L 285 152 L 350 139 L 479 130 L 608 126"
+        fill="none" stroke="#9EA5A0" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <text x="548" y="119" font-family="Inter, sans-serif" font-size="10.5" fill="#747B76">Spot price</text>
+
+  <!-- WICKLESS +3x Area & Curve -->
+  <path d="M 92 126 L 160 126 L 221 158 L 285 152 L 350 144 L 479 135 L 608 130 L 608 334 L 92 334 Z"
+        fill="url(#wlFill)"/>
+  <path d="M 92 126 L 160 126 L 221 158 L 285 152 L 350 144 L 479 135 L 608 130"
+        fill="none" stroke="#126B46" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Classic 5x Perp Curve (Drops to 0% and flatlines) -->
+  <path d="M 92 126 L 160 126 L 221 334 L 608 334"
+        fill="none" stroke="#C23B2B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Key Callout Dots -->
+  <circle cx="221" cy="158" r="5.5" fill="#126B46" stroke="#FFFFFF" stroke-width="2.5"/>
+  <rect x="234" y="144" width="144" height="24" rx="6" fill="#E8F3EE" stroke="#B9DFCE"/>
+  <text x="306" y="160" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#126B46">Clamped · ~85% NAV</text>
+
+  <circle cx="221" cy="334" r="5.5" fill="#C23B2B" stroke="#FFFFFF" stroke-width="2.5"/>
+  <rect x="234" y="302" width="176" height="24" rx="6" fill="#FCECE9" stroke="#F0C2BA"/>
+  <text x="322" y="318" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#C23B2B">LIQUIDATED · $0 FOREVER</text>
+
+  <circle cx="608" cy="130" r="5.5" fill="#126B46" stroke="#FFFFFF" stroke-width="2.5"/>
+
+  <!-- Right Side Explanation Stack (3 crisp cards) -->
+  <g transform="translate(656, 92)">
+    <!-- Card 1 -->
+    <rect x="0" y="0" width="268" height="82" rx="10" fill="#FFFFFF" stroke="#E2DFD7"/>
+    <text x="16" y="24" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#126B46">01 · SLEW RATE CLAMP</text>
+    <text x="16" y="45" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#141615">Max 5% price move per second</text>
+    <text x="16" y="64" font-family="Inter, sans-serif" font-size="11.5" fill="#5A625E">A 1-second -18% wick is clamped to -5%.</text>
+
+    <!-- Card 2 -->
+    <rect x="0" y="95" width="268" height="82" rx="10" fill="#FFFFFF" stroke="#E2DFD7"/>
+    <text x="16" y="119" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#126B46">02 · 300s EMA TWIST CAP</text>
+    <text x="16" y="140" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#141615">Bounded within ±25% of 5m EMA</text>
+    <text x="16" y="159" font-family="Inter, sans-serif" font-size="11.5" fill="#5A625E">Stops oracle manipulation &amp; bad ticks cold.</text>
+
+    <!-- Card 3 -->
+    <rect x="0" y="190" width="268" height="82" rx="10" fill="#E8F3EE" stroke="#B9DFCE"/>
+    <text x="16" y="214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="700" fill="#126B46">03 · 1% RESIDUAL FLOOR</text>
+    <text x="16" y="235" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#141615">Zero forced liquidations. Ever.</text>
+    <text x="16" y="254" font-family="Inter, sans-serif" font-size="11.5" fill="#2A4D3E">No margin calls, no keeper bots, no $0 wipe.</text>
+  </g>
+</svg>

@@ -179,6 +179,13 @@ async function main() {
   if (!dep.contractId || !dep.contractId.startsWith("C")) {
     throw new Error("Invalid contractId in deployments/testnet.json");
   }
+  const webDeployPath = path.join(REPO_ROOT, "apps/web/src/lib/deployment.ts");
+  if (fs.existsSync(webDeployPath)) {
+    const webDeploySrc = fs.readFileSync(webDeployPath, "utf8");
+    if (!webDeploySrc.includes(dep.contractId) || !webDeploySrc.includes(dep.nativeToken)) {
+      throw new Error("apps/web/src/lib/deployment.ts is out of sync with deployments/testnet.json");
+    }
+  }
   console.log(`Contract ID: ${dep.contractId}`);
 
   // Verify live contract state, conservation, oracle & TTL when SDK is available

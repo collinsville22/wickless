@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink } from "lucide-react";
-import deployment from "../../../deployments/testnet.json";
 import { KeyedStressReplay } from "./components/charts/WickStressChart";
 import { ActivityDrawer, ActivityEntry } from "./components/chrome/ActivityDrawer";
 import { Header } from "./components/chrome/Header";
@@ -13,8 +12,9 @@ import { TradeDesk } from "./components/desks/TradeDesk";
 import { useUrlTab } from "./hooks/useUrlTab";
 import { useWicklessData } from "./hooks/useWicklessData";
 import { getAssetMeta } from "./lib/assets";
+import { CONTRACT_ID, NATIVE_TOKEN_ID } from "./lib/deployment";
 import { translateSorobanError } from "./lib/errors";
-import { formatXlm, middleTruncate } from "./lib/format";
+import { formatXlm, middleTruncate, xlmToStroops } from "./lib/format";
 import {
   bytesEqual,
   connectFreighterWallet,
@@ -41,12 +41,9 @@ import {
   signPqVaultAction,
   StressReplayResult,
   WalletSession,
-  xlmToStroops,
 } from "./lib/stellar";
 import { parseMuxId } from "./lib/validators";
 
-const CONTRACT_ID = deployment.contractId;
-const NATIVE_TOKEN_ID = deployment.nativeToken;
 const ACTIVITY_STORAGE_KEY = `wickless_activity_v2:${CONTRACT_ID}`;
 
 function loadSavedActivity(): ActivityEntry[] {
@@ -85,7 +82,7 @@ export default function App() {
   const { status, refreshing, error, data, muxLpTotal, nowSec, refresh, mergeQuotes } =
     useWicklessData(CONTRACT_ID, wallet?.publicKey, muxIdBigInt, Boolean(busy));
 
-  // Count actionable claimable prediction payouts (only banner worth showing above the fold!)
+  // Count actionable claimable prediction payouts
   const claimableCount = useMemo(() => {
     if (!wallet) return 0;
     let count = 0;
@@ -100,7 +97,7 @@ export default function App() {
     return count;
   }, [wallet, data.predictions, data.userPredictionPositions]);
 
-  const recordActivity = useCallback((label: string, notice: ReceiptNotice) => {
+  const recordActivity = useCallback((notice: ReceiptNotice) => {
     const hashes = notice.txHashes?.length
       ? notice.txHashes
       : notice.txHash
@@ -109,7 +106,6 @@ export default function App() {
     const entry: ActivityEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       tsSec: Math.floor(Date.now() / 1000),
-      label,
       tone: notice.tone,
       title: notice.title,
       detail: notice.detail,
@@ -197,7 +193,7 @@ export default function App() {
         const w = await ensureSigner();
         const { notice, value } = await fn(w);
         setReceipt(notice);
-        recordActivity(label, notice);
+        recordActivity(notice);
         await refresh(w.publicKey);
         return notice.tone !== "err" ? (value ?? null) : null;
       } catch (err) {
@@ -209,7 +205,7 @@ export default function App() {
           rawError: translated.raw,
         };
         setReceipt(errNotice);
-        recordActivity(label, errNotice);
+        recordActivity(errNotice);
         return null;
       } finally {
         busyRef.current = false;

@@ -264,133 +264,133 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
             </span>
           </div>
 
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="chart-svg"
-        role="img"
-        aria-label={`${isShort ? spec.shortLabel : spec.longLabel} survival comparison: WICKLESS ${targetLev}x versus Classic 5x Perp.`}
-        onPointerMove={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
-        onPointerDown={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
-        onPointerLeave={() => setHoverIdx(null)}
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--long)" stopOpacity="0.055" />
-            <stop offset="100%" stopColor="var(--long)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            className="chart-svg"
+            role="img"
+            aria-label={`${isShort ? spec.shortLabel : spec.longLabel} survival comparison: WICKLESS ${targetLev}x versus Classic 5x Perp.`}
+            onPointerMove={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
+            onPointerDown={(e) => scrubFromClientX(e.currentTarget, e.clientX)}
+            onPointerLeave={() => setHoverIdx(null)}
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--long)" stopOpacity="0.055" />
+                <stop offset="100%" stopColor="var(--long)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
 
-        {yGridTicks.map((tick) => {
-          const y = yOf(tick);
-          return (
-            <g key={tick}>
-              <line
-                x1={PAD.left}
-                y1={y}
-                x2={W - PAD.right}
-                y2={y}
-                stroke={tick === 100 ? "var(--border-default)" : "var(--border-subtle)"}
-                strokeWidth={1}
-              />
+            {yGridTicks.map((tick) => {
+              const y = yOf(tick);
+              return (
+                <g key={tick}>
+                  <line
+                    x1={PAD.left}
+                    y1={y}
+                    x2={W - PAD.right}
+                    y2={y}
+                    stroke={tick === 100 ? "var(--border-default)" : "var(--border-subtle)"}
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={PAD.left - 8}
+                    y={y + 4}
+                    textAnchor="end"
+                    fontSize="11"
+                    fill="var(--ink-muted)"
+                    className="mono"
+                  >
+                    {tick}%
+                  </text>
+                </g>
+              );
+            })}
+
+            {[0, 2, 4, 6, 8, 10].map((idx) => (
               <text
-                x={PAD.left - 8}
-                y={y + 4}
-                textAnchor="end"
+                key={idx}
+                x={xOf(idx)}
+                y={H - 5}
+                textAnchor="middle"
                 fontSize="11"
                 fill="var(--ink-muted)"
                 className="mono"
               >
-                {tick}%
+                {TIME_TICKS[idx]}
               </text>
-            </g>
-          );
-        })}
+            ))}
 
-        {[0, 2, 4, 6, 8, 10].map((idx) => (
-          <text
-            key={idx}
-            x={xOf(idx)}
-            y={H - 5}
-            textAnchor="middle"
-            fontSize="11"
-            fill="var(--ink-muted)"
-            className="mono"
-          >
-            {TIME_TICKS[idx]}
-          </text>
-        ))}
+            <path d={wicklessAreaD} fill={`url(#${gradId})`} />
 
-        <path d={wicklessAreaD} fill={`url(#${gradId})`} />
+            <path
+              d={spotD}
+              fill="none"
+              stroke="var(--ink-faint)"
+              strokeWidth={1.3}
+              strokeDasharray="4 4"
+            />
 
-        <path
-          d={spotD}
-          fill="none"
-          stroke="var(--ink-faint)"
-          strokeWidth={1.3}
-          strokeDasharray="4 4"
-        />
+            <path
+              d={classicD}
+              fill="none"
+              stroke="var(--short)"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
 
-        <path
-          d={classicD}
-          fill="none"
-          stroke="var(--short)"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+            <path
+              d={wicklessD}
+              fill="none"
+              stroke="var(--long)"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
 
-        <path
-          d={wicklessD}
-          fill="none"
-          stroke="var(--long)"
-          strokeWidth={2.2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+            {liqIndex !== null && (
+              <g transform={`translate(${xOf(liqIndex)}, ${yOf(0)})`}>
+                <circle r="4.5" fill="var(--short)" stroke="var(--surface)" strokeWidth="2" />
+                <text
+                  x={liqIndex >= 8 ? "-9" : "9"}
+                  y="-6"
+                  textAnchor={liqIndex >= 8 ? "end" : "start"}
+                  fontSize="11"
+                  fontWeight="600"
+                  fill="var(--short)"
+                >
+                  Liquidated
+                </text>
+              </g>
+            )}
 
-        {liqIndex !== null && (
-          <g transform={`translate(${xOf(liqIndex)}, ${yOf(0)})`}>
-            <circle r="4.5" fill="var(--short)" stroke="var(--surface)" strokeWidth="2" />
-            <text
-              x={liqIndex >= 8 ? "-9" : "9"}
-              y="-6"
-              textAnchor={liqIndex >= 8 ? "end" : "start"}
-              fontSize="11"
-              fontWeight="600"
-              fill="var(--short)"
-            >
-              Liquidated
-            </text>
-          </g>
-        )}
-
-        <line
-          x1={xOf(activeIdx)}
-          y1={PAD.top}
-          x2={xOf(activeIdx)}
-          y2={H - PAD.bottom}
-          stroke="var(--border-strong)"
-          strokeWidth={1}
-        />
-        <circle
-          cx={xOf(activeIdx)}
-          cy={yOf(wicklessVal)}
-          r="4.5"
-          fill="var(--long)"
-          stroke="var(--surface)"
-          strokeWidth="2"
-        />
-        {!classicDead && (
-          <circle
-            cx={xOf(activeIdx)}
-            cy={yOf(classicVal)}
-            r="3.8"
-            fill="var(--short)"
-            stroke="var(--surface)"
-            strokeWidth="2"
-          />
-        )}
-      </svg>
+            <line
+              x1={xOf(activeIdx)}
+              y1={PAD.top}
+              x2={xOf(activeIdx)}
+              y2={H - PAD.bottom}
+              stroke="var(--border-strong)"
+              strokeWidth={1}
+            />
+            <circle
+              cx={xOf(activeIdx)}
+              cy={yOf(wicklessVal)}
+              r="4.5"
+              fill="var(--long)"
+              stroke="var(--surface)"
+              strokeWidth="2"
+            />
+            {!classicDead && (
+              <circle
+                cx={xOf(activeIdx)}
+                cy={yOf(classicVal)}
+                r="3.8"
+                fill="var(--short)"
+                stroke="var(--surface)"
+                strokeWidth="2"
+              />
+            )}
+          </svg>
         </>
       )}
 

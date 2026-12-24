@@ -1,4 +1,4 @@
-# Rust build artifacts (NEVER build locally; clean in cloud)
+# Rust build artifacts
 target/
 **/*.rs.bk
 *.wasm
