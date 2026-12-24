@@ -129,13 +129,10 @@ function encodeMuxedContractW(contractId, muxIdBigInt) {
 async function main() {
   console.log("=== WICKLESS Live Stellar Testnet (Protocol 30) Deploy ===");
 
-  // 1. Ensure funded deployer identity
-  try {
-    runStellar(["keys", "address", "wickless_admin"]);
-  } catch {
-    runStellar(["keys", "generate", "wickless_admin", "--network", "testnet", "--fund"]);
-  }
-  const adminAddr = runStellar(["keys", "address", "wickless_admin"]);
+  // 1. Create a fresh Friendbot-funded deployer identity (10,000 XLM)
+  const adminKeyName = `wickless_admin_${Date.now()}`;
+  runStellar(["keys", "generate", adminKeyName, "--network", "testnet", "--fund"]);
+  const adminAddr = runStellar(["keys", "address", adminKeyName]);
   console.log("Admin Address:", adminAddr);
 
   // Ensure native XLM SAC address
@@ -145,7 +142,7 @@ async function main() {
   // 2. Deploy contract
   const deployOut = execFileSync(
     "bash",
-    ["-lc", `stellar contract deploy --wasm '${WASM_PATH}' --source wickless_admin --network testnet 2>&1`],
+    ["-lc", `stellar contract deploy --wasm '${WASM_PATH}' --source '${adminKeyName}' --network testnet 2>&1`],
     { encoding: "utf8" }
   );
   const cidMatch = deployOut.match(/\b(C[A-Z2-7]{55})\b/);
@@ -170,7 +167,7 @@ async function main() {
 
   // 4. Initialize pool with live Reflector + RedStone oracles
   console.log("Initializing pool...");
-  const initRes = invokeAndExtractHash(contractId, "wickless_admin", "init", [
+  const initRes = invokeAndExtractHash(contractId, adminKeyName, "init", [
     "--admin", adminAddr,
     "--token", nativeToken,
     "--oracles", JSON.stringify(ORACLES),
@@ -185,10 +182,10 @@ async function main() {
   console.log("  init tx:", initRes.txHash);
 
   // 5. Verify LIVE multi-oracle quotes on-chain!
-  const btcQuote = invokeContract(contractId, "wickless_admin", "get_live_quote", ["--asset", "BTC"], false);
-  const ethQuote = invokeContract(contractId, "wickless_admin", "get_live_quote", ["--asset", "ETH"], false);
-  const xlmQuote = invokeContract(contractId, "wickless_admin", "get_live_quote", ["--asset", "XLM"], false);
-  const eurQuote = invokeContract(contractId, "wickless_admin", "get_live_quote", ["--asset", "EUR"], false);
+  const btcQuote = invokeContract(contractId, adminKeyName, "get_live_quote", ["--asset", "BTC"], false);
+  const ethQuote = invokeContract(contractId, adminKeyName, "get_live_quote", ["--asset", "ETH"], false);
+  const xlmQuote = invokeContract(contractId, adminKeyName, "get_live_quote", ["--asset", "XLM"], false);
+  const eurQuote = invokeContract(contractId, adminKeyName, "get_live_quote", ["--asset", "EUR"], false);
   console.log("Live Quotes:");
   console.log("  BTC:", btcQuote);
   console.log("  ETH:", ethQuote);
@@ -196,7 +193,7 @@ async function main() {
   console.log("  EUR:", eurQuote);
 
   // 6. Deposit 4,000 XLM standard + 1,000 XLM via CAP-0084 W... Muxed Contract Address!
-  const dep1 = invokeAndExtractHash(contractId, "wickless_admin", "deposit_lp", [
+  const dep1 = invokeAndExtractHash(contractId, adminKeyName, "deposit_lp", [
     "--from", adminAddr,
     "--amount", "40000000000",
   ]);
@@ -205,7 +202,7 @@ async function main() {
 
   const muxW = encodeMuxedContractW(contractId, 42n);
   console.log("  Generated CAP-0084 W... Muxed Address (id=42):", muxW);
-  const depMux = invokeAndExtractHash(contractId, "wickless_admin", "deposit_lp_muxed", [
+  const depMux = invokeAndExtractHash(contractId, adminKeyName, "deposit_lp_muxed", [
     "--from", adminAddr,
     "--mux_dest", muxW,
     "--amount", "10000000000",
@@ -214,13 +211,13 @@ async function main() {
   console.log("  deposit_lp_muxed tx:", depMux.txHash);
 
   // 7. Launch 3 Flagship Leveraged Tokens (BTC3L, XLM3L, BTC2S)
-  const lBtc3l = invokeAndExtractHash(contractId, "wickless_admin", "launch_token", [
+  const lBtc3l = invokeAndExtractHash(contractId, adminKeyName, "launch_token", [
     "--creator", adminAddr, "--name", "BTC3L", "--asset", "BTC", "--target_lev", "3",
   ]);
-  const lXlm3l = invokeAndExtractHash(contractId, "wickless_admin", "launch_token", [
+  const lXlm3l = invokeAndExtractHash(contractId, adminKeyName, "launch_token", [
     "--creator", adminAddr, "--name", "XLM3L", "--asset", "XLM", "--target_lev", "3",
   ]);
-  const lBtc2s = invokeAndExtractHash(contractId, "wickless_admin", "launch_token", [
+  const lBtc2s = invokeAndExtractHash(contractId, adminKeyName, "launch_token", [
     "--creator", adminAddr, "--name", "BTC2S", "--asset", "BTC", "--target_lev", "-2",
   ]);
   txHashes.launch_btc3l = lBtc3l.txHash;
@@ -228,7 +225,7 @@ async function main() {
   txHashes.launch_btc2s = lBtc2s.txHash;
 
   // 8. Buy 200 XLM of BTC3L live on Testnet
-  const buyBtc3l = invokeAndExtractHash(contractId, "wickless_admin", "buy_token", [
+  const buyBtc3l = invokeAndExtractHash(contractId, adminKeyName, "buy_token", [
     "--trader", adminAddr, "--bucket_id", "0", "--amount", "2000000000",
   ]);
   txHashes.buy_btc3l = buyBtc3l.txHash;
@@ -242,7 +239,7 @@ async function main() {
   const rangeLow = ((btcMid * 95n) / 100n).toString();
   const rangeHigh = ((btcMid * 105n) / 100n).toString();
 
-  const p0 = invokeAndExtractHash(contractId, "wickless_admin", "create_prediction", [
+  const p0 = invokeAndExtractHash(contractId, adminKeyName, "create_prediction", [
     "--creator", adminAddr,
     "--title", "Will BTC finish above live strike?",
     "--kind", JSON.stringify("PriceBinary"),
@@ -251,7 +248,7 @@ async function main() {
     "--outcome_count", "2",
     "--expiry_ts", String(nowSec + 86400),
   ]);
-  const p1 = invokeAndExtractHash(contractId, "wickless_admin", "create_prediction", [
+  const p1 = invokeAndExtractHash(contractId, adminKeyName, "create_prediction", [
     "--creator", adminAddr,
     "--title", "BTC 24h Price Range",
     "--kind", JSON.stringify("PriceRange"),
@@ -260,7 +257,7 @@ async function main() {
     "--outcome_count", "4",
     "--expiry_ts", String(nowSec + 86400),
   ]);
-  const p2 = invokeAndExtractHash(contractId, "wickless_admin", "create_prediction", [
+  const p2 = invokeAndExtractHash(contractId, adminKeyName, "create_prediction", [
     "--creator", adminAddr,
     "--title", "Will the Fed cut rates next meeting?",
     "--kind", JSON.stringify("EventOptimistic"),
@@ -273,7 +270,7 @@ async function main() {
   txHashes.create_pred_range = p1.txHash;
   txHashes.create_pred_event = p2.txHash;
 
-  const bet0 = invokeAndExtractHash(contractId, "wickless_admin", "bet_prediction", [
+  const bet0 = invokeAndExtractHash(contractId, adminKeyName, "bet_prediction", [
     "--bettor", adminAddr, "--market_id", "0", "--outcome", "0", "--amount", "1000000000",
   ]);
   txHashes.bet_prediction = bet0.txHash;
@@ -281,7 +278,7 @@ async function main() {
 
   // 10. LIVE Protocol 30 CAP-0087 Post-Quantum ML-DSA-65 Vault Lock + Signed Unlock!
   console.log("Testing LIVE Protocol 30 ML-DSA-65 Vault Lock & Unlock...");
-  const enPq = invokeAndExtractHash(contractId, "wickless_admin", "enable_pq_vault", [
+  const enPq = invokeAndExtractHash(contractId, adminKeyName, "enable_pq_vault", [
     "--owner", adminAddr,
     "--pq_pk", hexOf(vaultPq.publicKey),
   ]);
@@ -300,7 +297,7 @@ async function main() {
   const pqSig = ml_dsa65.sign(msgBytes, vaultPq.secretKey, { context: ctxBytes });
   console.log("  Generated real NIST FIPS 204 ML-DSA-65 signature bytes:", pqSig.length);
 
-  const unPq = invokeAndExtractHash(contractId, "wickless_admin", "unlock_pq_vault", [
+  const unPq = invokeAndExtractHash(contractId, adminKeyName, "unlock_pq_vault", [
     "--owner", adminAddr,
     "--pq_sig", hexOf(pqSig),
   ]);
@@ -308,7 +305,7 @@ async function main() {
   console.log("  LIVE ML-DSA-65 unlock_pq_vault PASSED! tx:", unPq.txHash);
 
   // 11. Verify 0-stroop conservation on live Testnet!
-  const conserved = invokeContract(contractId, "wickless_admin", "check_conservation", [], false);
+  const conserved = invokeContract(contractId, adminKeyName, "check_conservation", [], false);
   console.log("  Live Testnet check_conservation:", conserved);
   if (conserved !== "true") throw new Error(`Conservation check failed: ${conserved}`);
 
