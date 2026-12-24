@@ -11,7 +11,6 @@ body {
   min-height: 100%;
   background-color: var(--canvas);
   background-image: radial-gradient(ellipse 85% 50% at 15% -6%, var(--canvas-glow) 0%, transparent 65%);
-  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 15px;
@@ -98,6 +97,9 @@ a {
   min-width: 0;
   position: sticky;
   top: calc(var(--topbar-h) + 24px);
+  max-height: calc(100dvh - var(--topbar-h) - 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @media (max-width: 980px) {
@@ -108,6 +110,8 @@ a {
 
   .ticket-col {
     position: static;
+    max-height: none;
+    overflow: visible;
   }
 }
 
@@ -120,7 +124,6 @@ a {
 /* Tactile Press & Safe Hover Physics */
 .interactive {
   touch-action: manipulation;
-  will-change: transform;
   transition:
     transform var(--t-press) var(--ease-press),
     background-color var(--t-ui) ease,
@@ -134,13 +137,13 @@ a {
   transform: scale(0.97);
 }
 
-/* Crisp Cobalt Focus Halo (Never double black border!) */
-:where(button, a, summary, [tabindex]):focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring);
+/* Crisp Cobalt Focus Ring (outline never collides with physical button box-shadows) */
+:where(button, a, summary, [tabindex], input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
-input:focus-visible,
+input:not([type="checkbox"]):focus-visible,
 select:focus-visible {
   outline: none;
 }
@@ -177,7 +180,7 @@ select:focus-visible {
   animation: shimmer 1.4s ease-in-out infinite;
 }
 
-/* Benji motion.md: Body crossfade + 6px vertical settle while header stays rock-steady */
+/* Body crossfade + 6px vertical settle while header stays rock-steady */
 @keyframes stageSwap {
   from {
     opacity: 0;
@@ -226,7 +229,7 @@ select:focus-visible {
   animation: trayEnter 200ms var(--ease-out);
 }
 
-/* Animated Scroll-Edge Masks (Benji teaching/edges.css) */
+/* Animated Scroll-Edge Masks */
 @property --edge-top {
   syntax: "<length>";
   inherits: false;
@@ -263,10 +266,17 @@ select:focus-visible {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 120ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 
-  .interactive:active {
+  .spin {
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .interactive:active,
+  .mbtn__slot {
     transform: none !important;
   }
 }

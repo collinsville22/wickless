@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -30,6 +30,7 @@ import {
   clampWickPrice,
   computeBucketPnlDelta,
   computeExecFeeBps,
+  computeLagFeeBps,
   computeMaxBuyOrderXlm,
   computeMintShares,
   computeRedeemAssets,
@@ -67,8 +68,9 @@ interface TradeDeskProps {
   nowSec: number;
   lastSyncedAt: number | null;
   stressReplay: KeyedStressReplay | null;
+  stressBusy: boolean;
   busy: string | null;
-  onBuyToken: (bucketId: number, amountXlm: number) => void;
+  onBuyToken: (bucketId: number, amountStroops: bigint) => void;
   onSellToken: (bucketId: number, shares: bigint) => void;
   onSyncToken: (bucketId: number) => void;
   onRunStress: (asset: string, crashBps: number) => void;
@@ -103,6 +105,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   nowSec,
   lastSyncedAt,
   stressReplay,
+  stressBusy,
   busy,
   onBuyToken,
   onSellToken,
@@ -115,6 +118,9 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   const [tapeScope, setTapeScope] = useState<"market" | "all">("all");
   const [tape, setTape] = useState<OnChainTapeItem[]>([]);
   const [tapeLoading, setTapeLoading] = useState<boolean>(false);
+  const [tapeError, setTapeError] = useState<string | null>(null);
+  const tapeReqIdRef = useRef(0);
+  const lastTapeSyncRef = useRef<number | null>(lastSyncedAt);
 
   const [scrubReadout, setScrubReadout] = useState<LiveScrubReadout | null>(null);
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -140,11 +146,21 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   }, [activeBucket, userShares]);
 
   const loadTape = (force = false) => {
+    const reqId = ++tapeReqIdRef.current;
     setTapeLoading(true);
+    setTapeError(null);
     void fetchOnChainProtocolTape(contractId, nativeTokenId, force)
-      .then((items) => setTape(items))
-      .catch(() => {})
-      .finally(() => setTapeLoading(false));
+      .then((items) => {
+        if (reqId === tapeReqIdRef.current) setTape(items);
+      })
+      .catch((err) => {
+        if (reqId === tapeReqIdRef.current) {
+          setTapeError(err instanceof Error ? err.message : "Failed to load on-chain trades.");
+        }
+      })
+      .finally(() => {
+        if (reqId === tapeReqIdRef.current) setTapeLoading(false);
+      });
   };
 
   useEffect(() => {
@@ -152,13 +168,19 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     setAmountTouched(false);
     if (side === "sell") {
       const sh = userBucketShares[selectedBucketId] ?? 0n;
-      setAmountInput(stroopsToInputString(sh, 4));
+      setAmountInput(stroopsToInputString(sh, 7));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBucketId]);
 
   useEffect(() => {
-    if (intelTab === "tape") loadTape(Boolean(lastSyncedAt));
+    if (intelTab !== "tape") {
+      lastTapeSyncRef.current = lastSyncedAt;
+      return;
+    }
+    const syncedChanged = lastSyncedAt !== null && lastSyncedAt !== lastTapeSyncRef.current;
+    lastTapeSyncRef.current = lastSyncedAt;
+    loadTape(syncedChanged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intelTab, contractId, nativeTokenId, lastSyncedAt]);
 
@@ -167,12 +189,16 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     return tape.filter((t) => t.bucketId === Number(activeBucket.id));
   }, [tape, tapeScope, activeBucket]);
 
-  const { sharePriceXlm, pendingDeltaPct } = useMemo(() => {
-    if (!activeBucket) return { sharePriceXlm: 1, pendingDeltaPct: 0 };
+  const { sharePriceXlm, pendingDeltaPct, postSyncBucketXlm, postSyncLastPrice } = useMemo(() => {
+    if (!activeBucket) {
+      return { sharePriceXlm: 1, pendingDeltaPct: 0, postSyncBucketXlm: 0n, postSyncLastPrice: 0n };
+    }
     const nav = computeShareNavXlm(activeBucket.bucket_xlm, activeBucket.total_shares);
     let deltaPct = 0;
+    let nextBucketXlm = activeBucket.bucket_xlm;
+    let nextLastPrice = activeBucket.last_price_e7;
 
-    if (activeQuote && activeBucket.last_price_e7 > 0n && activeBucket.bucket_xlm > 0n && poolState) {
+    if (activeQuote && activeBucket.last_price_e7 > 0n && poolState) {
       const dt = BigInt(Math.max(1, nowSec - Number(activeBucket.last_update_ts)));
       const { safePrice } = clampWickPrice(
         activeQuote.median_price_e7,
@@ -180,24 +206,41 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
         activeBucket.ema_price_e7,
         dt
       );
-      const pnl = computeBucketPnlDelta(
-        activeBucket.bucket_xlm,
-        activeBucket.target_lev,
-        activeBucket.is_coin_margined,
-        activeBucket.last_price_e7,
-        safePrice,
-        poolState.lp_xlm
-      );
-      deltaPct = (Number(pnl) / Number(activeBucket.bucket_xlm)) * 100;
+      if (activeBucket.bucket_xlm > 0n) {
+        const pnl = computeBucketPnlDelta(
+          activeBucket.bucket_xlm,
+          activeBucket.target_lev,
+          activeBucket.is_coin_margined,
+          activeBucket.last_price_e7,
+          safePrice,
+          poolState.lp_xlm
+        );
+        deltaPct = (Number(pnl) / Number(activeBucket.bucket_xlm)) * 100;
+        nextBucketXlm = activeBucket.bucket_xlm + pnl;
+        if (pnl !== 0n) nextLastPrice = safePrice;
+      } else {
+        nextLastPrice = safePrice;
+      }
     }
-    return { sharePriceXlm: nav, pendingDeltaPct: deltaPct };
+    return {
+      sharePriceXlm: nav,
+      pendingDeltaPct: deltaPct,
+      postSyncBucketXlm: nextBucketXlm,
+      postSyncLastPrice: nextLastPrice,
+    };
   }, [activeBucket, activeQuote, poolState, nowSec]);
 
   const feeBps = useMemo(() => {
-    const base = poolConfig?.base_fee_bps ?? 30n;
+    if (!poolConfig) return null;
     const spread = activeQuote?.spread_bps ?? 0n;
-    return computeExecFeeBps(base, spread);
-  }, [poolConfig, activeQuote]);
+    const baseAndSpread = computeExecFeeBps(poolConfig.base_fee_bps, spread);
+    const lag =
+      activeQuote && activeBucket && postSyncLastPrice > 0n
+        ? computeLagFeeBps(activeQuote.median_price_e7, postSyncLastPrice, activeBucket.target_lev)
+        : 0n;
+    const total = baseAndSpread + lag;
+    return total > 5_000n ? 5_000n : total;
+  }, [poolConfig, activeQuote, activeBucket, postSyncLastPrice]);
 
   const maxBuyCapXlm = useMemo(() => {
     if (!poolState || !activeBucket) return null;
@@ -233,7 +276,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     if (!amountTouched) return null;
     if (!parsedAmount.ok) return parsedAmount.error;
     if (side === "sell" && amountStroops > userShares) {
-      return `Exceeds your ${formatXlm(userShares, 2)} share balance.`;
+      return `Exceeds your ${formatXlm(userShares, 2)} ${activeBucket?.name ?? "token"} balance.`;
     }
     if (side === "buy") {
       if (userXlmBalance !== null && amountStroops > availableBuyStroops) {
@@ -255,13 +298,14 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     maxBuyCapXlm,
   ]);
 
-  // Unwicked + Drift Payoff Sensitivity Matrix computed via exact Soroban math
+  // Deterministic Payoff Sensitivity Matrix computed via exact Soroban contract math
   const payoffRows = useMemo(() => {
-    if (!activeBucket) return [];
+    if (!activeBucket || !poolState) return [];
     const lev = Number(activeBucket.target_lev);
     const isShort = lev < 0;
     const moves = isShort ? [30, 18, 10, 5, -5, -10, -20] : [-30, -18, -10, -5, 5, 10, 20];
     const baseSpotE7 = activeQuote?.median_price_e7 ?? activeBucket.last_price_e7;
+    if (baseSpotE7 <= 0n) return [];
     const rawNotionalXlm =
       userPosValueXlm > 0n
         ? Number(userPosValueXlm) / 1e7
@@ -270,7 +314,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
         : 100;
     const notionalXlm = Math.max(1, rawNotionalXlm);
     const refStroops = BigInt(Math.round(notionalXlm * 1e7));
-    const lpDepth = poolState?.lp_xlm ?? refStroops * 20n;
+    const lpDepth = poolState.lp_xlm;
 
     return moves.map((movePct) => {
       const targetSpotE7 = BigInt(Math.max(1, Math.round((Number(baseSpotE7) * (100 + movePct)) / 100)));
@@ -322,13 +366,14 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   const applyPreset = (pct: number) => {
     setAmountTouched(false);
     if (side === "buy") {
-      let cap = userXlmBalance !== null ? availableBuyStroops : 500_000_000n;
+      if (userXlmBalance === null) return;
+      let cap = availableBuyStroops;
       if (maxBuyCapXlm !== null && maxBuyCapXlm < cap) cap = maxBuyCapXlm;
       const target = (cap * BigInt(pct)) / 100n;
       setAmountInput(stroopsToInputString(target, 2));
     } else {
       const target = (userShares * BigInt(pct)) / 100n;
-      setAmountInput(stroopsToInputString(target, 4));
+      setAmountInput(stroopsToInputString(target, pct === 100 ? 7 : 4));
     }
   };
 
@@ -336,7 +381,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     setSide(nextSide);
     setAmountTouched(false);
     if (nextSide === "sell") {
-      setAmountInput(stroopsToInputString(userShares, 4));
+      setAmountInput(stroopsToInputString(userShares, 7));
     } else {
       setAmountInput("50");
     }
@@ -348,7 +393,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     if (!activeBucket || !parsedAmount.ok) return;
     if (side === "buy") {
       if (Boolean(poolConfig?.paused) || anomalyActive || buyOverLimit) return;
-      onBuyToken(Number(activeBucket.id), parsedAmount.value);
+      onBuyToken(Number(activeBucket.id), amountStroops);
     } else {
       if (pqKeyMismatch || amountStroops <= 0n || amountStroops > userShares) return;
       onSellToken(Number(activeBucket.id), amountStroops);
@@ -356,18 +401,18 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   };
 
   const estOutputStr = useMemo(() => {
-    if (!activeBucket || !parsedAmount.ok || amountStroops <= 0n) return "—";
+    if (!activeBucket || !parsedAmount.ok || amountStroops <= 0n || feeBps === null) return "—";
     if (side === "buy") {
       const fee = (amountStroops * feeBps) / BPS_DENOM;
       const net = amountStroops - fee;
-      const estShares = computeMintShares(net, activeBucket.total_shares, activeBucket.bucket_xlm);
+      const estShares = computeMintShares(net, activeBucket.total_shares, postSyncBucketXlm);
       return `${formatXlm(estShares, 2)} ${activeBucket.name}`;
     }
-    const gross = computeRedeemAssets(amountStroops, activeBucket.total_shares, activeBucket.bucket_xlm);
+    const gross = computeRedeemAssets(amountStroops, activeBucket.total_shares, postSyncBucketXlm);
     const fee = (gross * feeBps) / BPS_DENOM;
     const payout = gross > fee ? gross - fee : 0n;
     return `${formatXlm(payout, 2)} XLM`;
-  }, [activeBucket, parsedAmount, amountStroops, feeBps, side]);
+  }, [activeBucket, parsedAmount, amountStroops, feeBps, side, postSyncBucketXlm]);
 
   const sideOptions = useMemo(
     () => [
@@ -407,10 +452,11 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   const activeBucketExp = activeBucket
     ? bucketExposureXlm(activeBucket.bucket_xlm, activeBucket.target_lev, activeBucket.is_coin_margined)
     : 0n;
-  const effDepth =
-    poolState && poolState.ema_depth_xlm > 0n && poolState.ema_depth_xlm < poolState.lp_xlm
+  const effDepth = poolState
+    ? poolState.ema_depth_xlm < poolState.lp_xlm
       ? poolState.ema_depth_xlm
-      : poolState?.lp_xlm ?? 0n;
+      : poolState.lp_xlm
+    : 0n;
   const capXlm = (effDepth * 8000n) / 10000n;
   const bucketCapSharePct = capXlm > 0n ? Number((activeBucketExp * 1000n) / capXlm) / 10 : 0;
 
@@ -424,25 +470,27 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               <div className="market-hero-head">
                 <div>
                   <div className="row-inline" style={{ gap: "8px" }}>
-                    <button
-                      type="button"
-                      className="market-picker-btn interactive"
-                      onClick={onOpenLibrary}
-                      title="Switch or launch from 20 oracle-verified assets (Press /)"
-                    >
-                      <AssetBadge symbol={activeBucket.asset} size={28} />
-                      <h1 className="verdict-title">
-                        <span>{activeBucket.name}</span>
-                      </h1>
-                      <span
-                        className={`tag ${Number(activeBucket.target_lev) < 0 ? "tag-short" : "tag-long"}`}
+                    <h1 style={{ margin: 0 }}>
+                      <button
+                        type="button"
+                        className="market-picker-btn interactive"
+                        onClick={onOpenLibrary}
+                        title="Switch or launch from 20 oracle-verified assets (Press /)"
                       >
-                        {Number(activeBucket.target_lev) > 0
-                          ? `+${activeBucket.target_lev}x`
-                          : `${activeBucket.target_lev}x`}
-                      </span>
-                      <ChevronDown size={15} style={{ color: "var(--icon)" }} aria-hidden="true" />
-                    </button>
+                        <AssetBadge symbol={activeBucket.asset} size={28} />
+                        <span className="verdict-title">
+                          <span>{activeBucket.name}</span>
+                        </span>
+                        <span
+                          className={`tag ${Number(activeBucket.target_lev) < 0 ? "tag-short" : "tag-long"}`}
+                        >
+                          {Number(activeBucket.target_lev) > 0
+                            ? `+${activeBucket.target_lev}x`
+                            : `${activeBucket.target_lev}x`}
+                        </span>
+                        <ChevronDown size={15} style={{ color: "var(--icon)" }} aria-hidden="true" />
+                      </button>
+                    </h1>
                   </div>
 
                   <div className="sibling-strip" role="group" aria-label="Quick switch live tokens">
@@ -512,7 +560,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                         </span>
                         <button
                           type="button"
-                          className="tray-link-btn interactive"
+                          className="tray-link-btn tnum interactive"
                           disabled={Boolean(busy)}
                           onClick={() => onSyncToken(Number(activeBucket.id))}
                           title="Permissionlessly sync token NAV and 300s EMA on-chain"
@@ -551,7 +599,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                   isCoinMargined={activeBucket.is_coin_margined}
                   chartModeControl={chartModeControl}
                   stressReplay={stressReplay}
-                  busy={busy === "Stress Replay"}
+                  busy={stressBusy}
                   onVerifyOnChain={(crashBps) => onRunStress(activeBucket.asset, crashBps)}
                 />
               )}
@@ -574,13 +622,13 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               </div>
             </section>
 
-            {/* Conditional Active Position Strip (Drift / Hyperliquid / Ocelot 1-Click Partial Close) */}
+            {/* Conditional Active Position Strip (1-Click Partial Close) */}
             {userShares > 0n && (
               <div className="pos-strip tray-enter" role="region" aria-label={`Your ${activeBucket.name} position`}>
                 <div className="pos-strip__metrics mono">
                   <div>
                     <div className="ledger-cell-label">Your Position</div>
-                    <div style={{ fontWeight: 560, fontSize: "14px", marginTop: "2px" }}>
+                    <div style={{ fontWeight: 600, fontSize: "14px", marginTop: "2px" }}>
                       {formatXlm(userPosValueXlm, 2)} XLM{" "}
                       <span style={{ color: "var(--ink-muted)", fontSize: "12px" }}>
                         ({formatXlm(userShares, 2)} {activeBucket.name})
@@ -589,7 +637,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                   </div>
                   <div>
                     <div className="ledger-cell-label">Liq. Price</div>
-                    <div className="text-long" style={{ fontWeight: 560, fontSize: "13px", marginTop: "2px" }}>
+                    <div className="text-long" style={{ fontWeight: 600, fontSize: "13px", marginTop: "2px" }}>
                       Never
                     </div>
                   </div>
@@ -600,8 +648,8 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     <span
                       title={
                         pqKeyMismatch
-                          ? "PQ Vault key mismatch — unlock from the browser that armed this vault"
-                          : "PQ Vault armed — partial close auto-signs ML-DSA-65"
+                          ? "Vault key mismatch — unlock from the browser that enabled this lock"
+                          : "Vault locked — partial close auto-signs your quantum key"
                       }
                     >
                       <Lock
@@ -707,7 +755,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     </table>
                   </div>
                   <p className="prose-note mono" style={{ marginTop: "10px", fontSize: "11.5px" }}>
-                    Based on {payoffRows[0]?.notionalXlm.toFixed(0) ?? "100"} XLM · Enforced on-chain by 5%/sec wick cap &amp; 1% floor.
+                    Client-side contract-math preview for {payoffRows[0]?.notionalXlm.toFixed(0) ?? "100"} XLM · 5%/sec wick cap &amp; 1% floor enforced on-chain.
                   </p>
                 </div>
               )}
@@ -737,7 +785,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     <span className="kv-label">Price Feeds</span>
                     <span className="kv-val mono">
                       {activeQuote
-                        ? `${activeQuote.sources_used} feeds · ${(Number(activeQuote.spread_bps) / 100).toFixed(2)}% spread · ${formatRelativeAge(
+                        ? `${activeQuote.sources_used} ${activeQuote.sources_used === 1 ? "feed" : "feeds"} · ${(Number(activeQuote.spread_bps) / 100).toFixed(2)}% spread · ${formatRelativeAge(
                             Number(activeQuote.latest_ts),
                             nowSec
                           )}`
@@ -755,6 +803,17 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                 <div>
                   {tapeLoading && filteredTape.length === 0 ? (
                     <div className="skeleton" style={{ height: "120px", width: "100%" }} />
+                  ) : tapeError && filteredTape.length === 0 ? (
+                    <div className="row-between" style={{ padding: "12px 0" }}>
+                      <span className="prose-note text-short">{tapeError}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm interactive"
+                        onClick={() => loadTape(true)}
+                      >
+                        Retry
+                      </button>
+                    </div>
                   ) : filteredTape.length === 0 ? (
                     <p className="prose-note" style={{ padding: "12px 0" }}>
                       No recent transfers indexed for {activeBucket.name} yet. Switch to <strong>All Protocol</strong> or place a trade to see it live.
@@ -901,18 +960,32 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               </div>
             )}
 
-            <div className="preset-row" role="group" aria-label="Amount percentage presets">
-              {[25, 50, 75, 100].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  className="preset-btn interactive"
-                  disabled={side === "sell" && userShares <= 0n}
-                  onClick={() => applyPreset(pct)}
-                >
-                  {pct === 100 ? "Max" : `${pct}%`}
-                </button>
-              ))}
+            <div className="preset-row" role="group" aria-label="Quick amount presets">
+              {side === "buy" && userXlmBalance === null
+                ? ["10", "25", "50", "100"].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className="preset-btn interactive"
+                      onClick={() => {
+                        setAmountInput(v);
+                        setAmountTouched(false);
+                      }}
+                    >
+                      {v} XLM
+                    </button>
+                  ))
+                : [25, 50, 75, 100].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className="preset-btn interactive"
+                      disabled={side === "sell" && userShares <= 0n}
+                      onClick={() => applyPreset(pct)}
+                    >
+                      {pct === 100 ? "Max" : `${pct}%`}
+                    </button>
+                  ))}
             </div>
 
             <div className="kv-list">
@@ -922,7 +995,9 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               </div>
               <div className="kv-row" title="80% of fees go directly to Earn Pool LPs">
                 <span className="kv-label">Fee</span>
-                <span className="kv-val mono">{(Number(feeBps) / 100).toFixed(2)}%</span>
+                <span className="kv-val mono">
+                  {feeBps !== null ? `${(Number(feeBps) / 100).toFixed(2)}%` : "—"}
+                </span>
               </div>
               {side === "buy" && maxBuyCapXlm !== null && (
                 <div className="kv-row" title="Maximum single buy within the protocol 80% exposure cap">
@@ -950,7 +1025,10 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               type="submit"
               variant={side === "buy" ? "long" : "short"}
               size="lg"
-              pending={busy === "Buy Token" || busy === "Sell Token"}
+              pending={
+                (side === "buy" && busy === "Buy Token") ||
+                (side === "sell" && busy === "Sell Token")
+              }
               pendingLabel={side === "buy" ? "Buying on Testnet…" : "Selling to XLM…"}
               label={
                 side === "buy"
@@ -983,7 +1061,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               onClick={onTryLiveTrade}
             >
               <Play size={10} aria-hidden="true" />
-              <span>{busy === "Try Live Trade" ? "Executing…" : "Try Sample Trade"}</span>
+              <span>{busy === "Try Live Trade" ? "Executing…" : "1-Click Live Trade"}</span>
             </button>
           </div>
         </div>

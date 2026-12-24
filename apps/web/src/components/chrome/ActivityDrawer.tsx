@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { AlertTriangle, CheckCircle2, ExternalLink, ShieldAlert, Trash2, X } from "lucide-react";
 import { formatRelativeAge } from "../../lib/format";
 import { EXPLORER_TX_BASE } from "../../lib/stellar";
@@ -29,8 +29,13 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
   onClose,
   onClear,
 }) => {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeBtnRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -38,7 +43,10 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -73,6 +81,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
               </button>
             )}
             <button
+              ref={closeBtnRef}
               type="button"
               className="btn btn-icon btn-ghost interactive"
               aria-label="Close activity log"
@@ -86,7 +95,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({
         <div className="activity-drawer-body">
           {items.length === 0 ? (
             <div style={{ padding: "28px 12px", textAlign: "center", color: "var(--ink-muted)", fontSize: "13px" }}>
-              No transactions yet. Click <strong>Try Sample Trade</strong> or place a trade to see live Stellar Testnet receipts here.
+              No transactions yet. Click <strong>1-Click Live Trade</strong> or place a trade to see live Stellar Testnet receipts here.
             </div>
           ) : (
             items.map((item) => (

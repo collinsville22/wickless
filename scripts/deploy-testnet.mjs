@@ -75,7 +75,7 @@ function invokeAndExtractHash(contractId, source, fnName, extraArgs = []) {
     "-lc",
     `stellar ${args.map((a) => `'${String(a).replace(/'/g, "'\\''")}'`).join(" ")} 2>&1`,
   ], { encoding: "utf8" });
-  const hashMatch = proc.match(/([0-9a-f]{64})/i);
+  const hashMatch = proc.match(/\b([0-9a-f]{64})\b/i);
   const lines = proc.trim().split("\n");
   const lastLine = lines[lines.length - 1];
   return { raw: proc, result: lastLine, txHash: hashMatch ? hashMatch[1] : null };

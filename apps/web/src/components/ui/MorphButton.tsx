@@ -11,7 +11,7 @@ interface MorphButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonEle
 }
 
 /**
- * Benji Taylor Stateful Push Button:
+ * Stateful Push Button:
  * Single grid-area slot crossfades idle <-> pending without layout snap,
  * spinner starts rotating immediately, asymmetric optical icon padding, scale(0.97) press.
  */
@@ -47,6 +47,7 @@ export const MorphButton: React.FC<MorphButtonProps> = ({
     <button
       type={type}
       disabled={disabled || pending}
+      data-pending={pending ? "true" : undefined}
       data-leading={icon || pending ? "true" : undefined}
       className={`btn mbtn interactive ${variantClass} ${sizeClass} ${className}`}
       {...rest}

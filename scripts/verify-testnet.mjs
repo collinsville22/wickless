@@ -36,6 +36,20 @@ async function rpc(method, params = {}) {
   return json.result;
 }
 
+async function fetchWithRetry(url, attempts = 3) {
+  let lastStatus = 0;
+  for (let i = 0; i < attempts; i++) {
+    const res = await fetch(url);
+    if (res.ok) return res;
+    lastStatus = res.status;
+    if (res.status !== 429 && res.status < 500) return res;
+    if (i < attempts - 1) {
+      await new Promise((r) => setTimeout(r, 400 * Math.pow(2, i)));
+    }
+  }
+  return { ok: false, status: lastStatus };
+}
+
 async function verifyTx(label, hash) {
   const tx = await rpc("getTransaction", { hash });
   if (tx.status === "SUCCESS") {
@@ -43,7 +57,7 @@ async function verifyTx(label, hash) {
   }
   if (tx.status === "NOT_FOUND") {
     // Soroban RPC retains ~24h of tx history; fall back to permanent Testnet Horizon archive
-    const hRes = await fetch(`${HORIZON_URL}/transactions/${encodeURIComponent(hash)}`);
+    const hRes = await fetchWithRetry(`${HORIZON_URL}/transactions/${encodeURIComponent(hash)}`);
     if (!hRes.ok) {
       throw new Error(`Tx ${label} (${hash}) not found on RPC or Horizon (HTTP ${hRes.status})`);
     }
@@ -71,6 +85,8 @@ async function runPool(items, concurrency, worker) {
 
 async function loadOptionalStellarSdk() {
   const candidates = [
+    path.join(REPO_ROOT, "apps/web/node_modules/@stellar/stellar-sdk/lib/esm/index.js"),
+    path.join(REPO_ROOT, "node_modules/@stellar/stellar-sdk/lib/esm/index.js"),
     path.join(REPO_ROOT, "apps/web/node_modules/@stellar/stellar-sdk/lib/index.js"),
     path.join(REPO_ROOT, "node_modules/@stellar/stellar-sdk/lib/index.js"),
   ];
@@ -169,6 +185,14 @@ async function main() {
   const sdk = await loadOptionalStellarSdk();
   if (sdk) {
     await verifyLiveContractState(sdk, dep.contractId, ledger.sequence);
+  } else if (process.env.CI) {
+    throw new Error(
+      "@stellar/stellar-sdk not found in CI — cannot verify live conservation, oracles, or TTL."
+    );
+  } else {
+    console.warn(
+      "  [WARN] @stellar/stellar-sdk not installed; skipped live conservation/oracle/TTL checks (run `npm --prefix apps/web install` first)."
+    );
   }
 
   // Verify every canonical transaction hash on live Stellar Testnet (RPC + Horizon fallback)
@@ -182,7 +206,7 @@ async function main() {
     );
   }
 
-  const verified = await runPool(entries, 8, ([label, hash]) => verifyTx(label, hash));
+  const verified = await runPool(entries, 5, ([label, hash]) => verifyTx(label, hash));
   for (const v of verified) {
     console.log(`  [PASS:${v.source}] ${v.label}: ${v.hash} (ledger ${v.ledger})`);
   }

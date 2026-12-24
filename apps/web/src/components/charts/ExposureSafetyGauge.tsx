@@ -24,12 +24,12 @@ export const ExposureSafetyGauge: React.FC<ExposureSafetyGaugeProps> = ({
   const tone = clampedPct >= 75 ? "danger" : clampedPct >= 60 ? "caution" : "safe";
 
   return (
-    <div className="egauge">
+    <div style={{ minWidth: 0 }}>
       <div className="row-between" style={{ marginBottom: "8px" }}>
         <span className="ledger-cell-label">Pool Utilization</span>
-        <span className="mono" style={{ fontSize: "13px", fontWeight: 540 }}>
+        <span className="mono" style={{ fontSize: "13px", fontWeight: 500 }}>
           <RollingNumber value={rawPct.toFixed(1)} splitDecimals={false} />%{" "}
-          <span style={{ color: "var(--ink-muted)", fontWeight: 450 }}>/ 80% cap</span>
+          <span style={{ color: "var(--ink-muted)", fontWeight: 400 }}>/ 80% cap</span>
         </span>
       </div>
 
@@ -52,7 +52,7 @@ export const ExposureSafetyGauge: React.FC<ExposureSafetyGaugeProps> = ({
       <div className="row-between mono" style={{ marginTop: "10px", fontSize: "12px", color: "var(--ink-muted)" }}>
         <span>Active trades {formatXlm(totalExposureXlm)} XLM</span>
         <span>
-          Available capacity <strong style={{ color: "var(--ink)", fontWeight: 560 }}>{formatXlm(headroomXlm)} XLM</strong>
+          Available capacity <strong style={{ color: "var(--ink)", fontWeight: 600 }}>{formatXlm(headroomXlm)} XLM</strong>
         </span>
       </div>
     </div>

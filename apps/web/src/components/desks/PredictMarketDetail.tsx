@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -53,7 +53,7 @@ interface PredictMarketDetailProps {
   busy: string | null;
   initialOutcome?: number;
   onBack: () => void;
-  onBet: (marketId: number, outcome: number, amountXlm: number) => void;
+  onBet: (marketId: number, outcome: number, amountStroops: bigint) => void;
   onResolvePrice: (marketId: number) => void;
   onProposeOutcome: (marketId: number, outcome: number) => void;
   onChallengeOutcome: (marketId: number) => void;
@@ -119,7 +119,10 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
   const [scrubReadout, setScrubReadout] = useState<StrikeScrubReadout | null>(null);
   const [tape, setTape] = useState<OnChainTapeItem[]>([]);
   const [tapeLoading, setTapeLoading] = useState<boolean>(false);
+  const [tapeError, setTapeError] = useState<string | null>(null);
   const [tapeScope, setTapeScope] = useState<"market" | "all">("market");
+  const tapeReqIdRef = useRef(0);
+  const lastTapeSyncRef = useRef<number | null>(lastSyncedAt);
 
   const marketId = Number(market.id);
   const kind = Number(market.kind);
@@ -144,17 +147,33 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack, overlayOpen]);
 
-  // Lazy-fetch real on-chain tape when Tape tab is opened or live state syncs
+  // Lazy-fetch real on-chain tape when Activity tab is opened (respects 25s cache)
   const loadTape = (force = false) => {
+    const reqId = ++tapeReqIdRef.current;
     setTapeLoading(true);
+    setTapeError(null);
     void fetchOnChainProtocolTape(contractId, nativeTokenId, force)
-      .then((items) => setTape(items))
-      .catch(() => {})
-      .finally(() => setTapeLoading(false));
+      .then((items) => {
+        if (reqId === tapeReqIdRef.current) setTape(items);
+      })
+      .catch((err) => {
+        if (reqId === tapeReqIdRef.current) {
+          setTapeError(err instanceof Error ? err.message : "Failed to load on-chain activity.");
+        }
+      })
+      .finally(() => {
+        if (reqId === tapeReqIdRef.current) setTapeLoading(false);
+      });
   };
 
   useEffect(() => {
-    if (detailTab === "tape") loadTape(Boolean(lastSyncedAt));
+    if (detailTab !== "tape") {
+      lastTapeSyncRef.current = lastSyncedAt;
+      return;
+    }
+    const syncedChanged = lastSyncedAt !== null && lastSyncedAt !== lastTapeSyncRef.current;
+    lastTapeSyncRef.current = lastSyncedAt;
+    loadTape(syncedChanged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailTab, contractId, nativeTokenId, lastSyncedAt]);
 
@@ -163,14 +182,15 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
     return tape.filter((t) => t.marketId === marketId);
   }, [tape, tapeScope, marketId]);
 
-  const challengeWindowSec = Number(poolConfig?.challenge_window_sec ?? 60n);
-  const bondAmountXlm = formatXlm(poolConfig?.bond_amount ?? 500_000_000n, 0);
+  const challengeWindowSec = poolConfig ? Number(poolConfig.challenge_window_sec) : null;
+  const bondAmountXlm = poolConfig ? formatXlm(poolConfig.bond_amount, 0) : null;
 
   const expiry = Number(market.expiry_ts);
   const remaining = expiry - nowSec;
   const expired = remaining <= 0;
   const propTs = Number(market.proposal_ts);
-  const challengeRemaining = market.proposal_active ? propTs + challengeWindowSec - nowSec : 0;
+  const challengeRemaining =
+    market.proposal_active && challengeWindowSec !== null ? propTs + challengeWindowSec - nowSec : 0;
   const refundWindowOpen =
     !market.resolved &&
     (Boolean(market.cancelled) ||
@@ -256,7 +276,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
     setBetTouched(true);
     if (Boolean(poolConfig?.paused) || !parsedBet.ok) return;
     if (userXlmBalance !== null && betStroops > availableSpendStroops) return;
-    onBet(marketId, selectedOutcome, parsedBet.value);
+    onBet(marketId, selectedOutcome, betStroops);
   };
 
   const step1 = expired || market.proposal_active || market.resolved;
@@ -292,9 +312,9 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
         <div className="stage">
           <section className="stage-section" aria-label={`Market #${marketId} overview and chart`}>
             <div className="verdict-head" style={{ marginBottom: "18px" }}>
-              <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+              <div style={{ display: "flex", gap: "12px", alignItems: "flex-start", minWidth: 0, flex: 1 }}>
                 {kind !== 2 && <AssetBadge symbol={market.asset} size={32} />}
-                <div>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <h1 className="verdict-title">{market.title}</h1>
                   <div className="verdict-sub mono" style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                     {market.resolved ? (
@@ -368,17 +388,19 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                 <div className={`pq-stage ${expired && !market.proposal_active && !market.resolved ? "pq-stage--active" : ""}`}>
                   <span className="pq-stage__num mono">02</span>
                   <span className="pq-stage__title">Result Proposed</span>
-                  <span className="pq-stage__sub mono">{step2 ? "Posted" : `${bondAmountXlm} XLM bond`}</span>
+                  <span className="pq-stage__sub mono">{step2 ? "Posted" : bondAmountXlm ? `${bondAmountXlm} XLM bond` : "Bonded"}</span>
                 </div>
                 <div className={`pq-stage ${step3 === "active" || step3 === "disputed" ? "pq-stage--active" : ""}`}>
                   <span className="pq-stage__num mono">03</span>
                   <span className="pq-stage__title">{market.disputed ? "In Dispute" : "Dispute Window"}</span>
                   <span className="pq-stage__sub mono">
                     {market.disputed
-                      ? "2-of-3 Referees"
+                      ? "24h refund"
                       : challengeRemaining > 0
                       ? formatCountdown(challengeRemaining)
-                      : `${challengeWindowSec}s window`}
+                      : challengeWindowSec !== null
+                      ? `${challengeWindowSec}s window`
+                      : "—"}
                   </span>
                 </div>
                 <div className={`pq-stage ${step4 ? "pq-stage--active" : ""}`}>
@@ -468,7 +490,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         )} at close; otherwise ${labels[1]}.`
                       : kind === 1
                       ? `Pays the price range containing live ${market.asset} price at close.`
-                      : `Anyone posts the result with a ${bondAmountXlm} XLM bond (${challengeWindowSec}s dispute window). Disputed results settle via 2-of-3 ML-DSA-65 referees.`}
+                      : `Anyone posts the result with a ${bondAmountXlm ?? "—"} XLM bond (${challengeWindowSec ?? "—"}s dispute window). Disputed Testnet markets unlock full 24h stake & bond refund (2-of-3 ML-DSA-65 referee keys burned on Testnet).`}
                   </span>
                 </div>
                 <div className="kv-row">
@@ -539,6 +561,17 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
               <div>
                 {tapeLoading && filteredTape.length === 0 ? (
                   <div className="skeleton" style={{ height: "120px", width: "100%" }} />
+                ) : tapeError && filteredTape.length === 0 ? (
+                  <div className="row-between" style={{ padding: "12px 0" }}>
+                    <span className="prose-note text-short">{tapeError}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm interactive"
+                      onClick={() => loadTape(true)}
+                    >
+                      Retry
+                    </button>
+                  </div>
                 ) : filteredTape.length === 0 ? (
                   <p className="prose-note" style={{ padding: "12px 0" }}>
                     No recent on-chain transfers indexed for Market #{marketId} in the latest ledger window. Switch to{" "}
@@ -732,14 +765,14 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                 </>
               ) : expired ? (
                 <>
-                  {!market.disputed && !market.cancelled && (
+                  {!market.disputed && !market.cancelled && !refundWindowOpen && (
                     <p className="prose-note" style={{ fontSize: "13px" }}>
                       Betting closed. Trigger permissionless on-chain settlement below.
                     </p>
                   )}
-                  {market.cancelled ? (
+                  {market.cancelled || refundWindowOpen ? (
                     <p className="prose-note text-warn" style={{ fontSize: "13px" }}>
-                      Market entered 24h emergency refund mode. Eligible bettors can withdraw 100% of their net stake below.
+                      24-hour refund window is open. Settlement is closed and eligible bettors can reclaim 100% of their net stake below.
                     </p>
                   ) : kind !== 2 ? (
                     <MorphButton
@@ -749,7 +782,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                       pendingLabel="Settling Market…"
                       label="Settle Market"
                       icon={<Gavel size={15} aria-hidden="true" />}
-                      disabled={Boolean(busy) || refundWindowOpen}
+                      disabled={Boolean(busy)}
                       onClick={() => onResolvePrice(marketId)}
                     />
                   ) : !market.proposal_active ? (
@@ -780,9 +813,9 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         size="lg"
                         pending={busy === "Propose Outcome"}
                         pendingLabel="Posting Bond…"
-                        label={`Propose Winner (${bondAmountXlm} XLM bond)`}
+                        label={bondAmountXlm ? `Propose Winner (${bondAmountXlm} XLM bond)` : "Propose Winner"}
                         icon={<Gavel size={15} aria-hidden="true" />}
-                        disabled={Boolean(busy) || refundWindowOpen}
+                        disabled={Boolean(busy)}
                         onClick={() => onProposeOutcome(marketId, selectedOutcome)}
                       />
                     </>
@@ -799,7 +832,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         </div>
                       )}
                       <p className="prose-note text-warn" style={{ fontSize: "12.5px", marginTop: "8px" }}>
-                        Disputed on-chain. Awaits 2-of-3 Post-Quantum ML-DSA-65 referee quorum (or 24h emergency refund).
+                        Disputed on-chain. Testnet ML-DSA-65 referee keys are burned for trustlessness; full stake &amp; bond refund unlocks 24h after proposal.
                       </p>
                     </div>
                   ) : challengeRemaining > 0 ? (
@@ -823,7 +856,7 @@ export const PredictMarketDetail: React.FC<PredictMarketDetailProps> = ({
                         size="lg"
                         pending={busy === "Challenge Outcome"}
                         pendingLabel="Submitting Challenge…"
-                        label={`Challenge (${bondAmountXlm} XLM Bond)`}
+                        label={bondAmountXlm ? `Challenge (${bondAmountXlm} XLM Bond)` : "Challenge Proposal"}
                         icon={<ShieldAlert size={15} aria-hidden="true" />}
                         disabled={Boolean(busy)}
                         onClick={() => onChallengeOutcome(marketId)}

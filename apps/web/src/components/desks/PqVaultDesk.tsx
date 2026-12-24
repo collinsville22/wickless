@@ -119,7 +119,7 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                 <circle cx="22" cy="26.5" r="2" fill={isLocked ? "#2147d8" : "#52525b"} />
               </svg>
 
-              <div>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <h1 className="verdict-title">
                   <span>Quantum Vault Lock</span>
                   <span className={`tag ${isLocked ? "tag-pq" : "tag-neutral"}`}>
@@ -209,7 +209,7 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
             </h2>
           </div>
           <p className="prose-note" style={{ marginBottom: "14px" }}>
-            Send real Testnet transactions designed to fail and watch the Stellar smart contract block them on-chain.
+            Test live Soroban contract guards against the deployed Testnet contract and watch it reject unauthorized or over-cap calls.
           </p>
           <div className="row-inline">
             <MorphButton
@@ -248,7 +248,7 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                 className={`status-dot ${poolConfig?.paused || anomalyActive ? "warn" : "live"}`}
                 aria-hidden="true"
               />
-              <span style={{ color: "var(--ink)", fontWeight: 540 }}>
+              <span className="tnum" style={{ color: "var(--ink)", fontWeight: 540 }}>
                 {poolConfig?.paused
                   ? "Protocol Paused"
                   : anomalyActive
@@ -256,7 +256,7 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                   : "System Healthy"}
               </span>
               <span className="mono" style={{ color: "var(--ink-muted)" }}>
-                · {drawdownPct.toFixed(2)}% drawdown · 4 Price Feeds
+                · {drawdownPct.toFixed(2)}% drawdown · 4 Oracle Contracts
               </span>
             </span>
             <span className="row-inline" style={{ gap: "4px" }}>
@@ -300,7 +300,9 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                 <div className="kv-row">
                   <span className="kv-label">Max Staleness Window</span>
                   <span className="kv-val mono">
-                    {poolConfig ? `${poolConfig.max_stale_sec.toString()}s` : "—"}
+                    {poolConfig
+                      ? `${poolConfig.max_stale_sec.toString()}s (RedStone heartbeat: 14,400s)`
+                      : "—"}
                   </span>
                 </div>
                 <div className="kv-row">

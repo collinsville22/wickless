@@ -1,5 +1,5 @@
 :root {
-  /* === WICKLESS Design Philosophy: Swiss Mineral Paper + Benji Taylor Craft === */
+  /* === WICKLESS Design Tokens: Swiss Mineral Paper === */
   /* Instrument Sans (Variable 400..700) + IBM Plex Mono (400/500/600)
      Sovereign Obsidian (#111113) actions · Single Clearinghouse Cobalt (<3%) · Surgical Status */
 
@@ -27,7 +27,7 @@
   --ink: #111113;
   --ink-secondary: #4a4a53;
   --ink-muted: #62626b;
-  --ink-faint: #75757f;
+  --ink-faint: #6c6c75;
   --icon: #5c5c65;
   --icon-faint: #9898a1;
 
@@ -48,9 +48,9 @@
   --short-soft: rgba(180, 35, 52, 0.095);
   --short-border: rgba(180, 35, 52, 0.22);
 
-  --warn: #9a6310;
-  --warn-soft: rgba(154, 99, 16, 0.085);
-  --warn-border: rgba(154, 99, 16, 0.24);
+  --warn: #85530b;
+  --warn-soft: rgba(133, 83, 11, 0.085);
+  --warn-border: rgba(133, 83, 11, 0.24);
 
   --focus-ring: #2147d8;
   --focus-ring-soft: rgba(33, 71, 216, 0.14);
@@ -106,14 +106,13 @@
     inset 0 1px 0 #ffffff,
     0 1px 1px rgba(17, 17, 19, 0.03);
 
-  /* Benji Taylor Purpose-Matched Curves */
+  /* Purpose-Matched Motion Curves */
   --ease-press: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-travel: cubic-bezier(0.45, 0, 0.1, 1);
   --ease-collapse: cubic-bezier(0.4, 0, 0.2, 1);
   --t-press: 120ms;
   --t-ui: 160ms;
-  --t-tray: 240ms;
 
   /* Layout */
   --shell-max: 1160px;

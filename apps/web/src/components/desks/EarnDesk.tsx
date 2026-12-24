@@ -15,6 +15,8 @@ import {
   computeRedeemAssets,
   computeShareNavXlm,
   GAS_BUFFER_STROOPS,
+  VIRTUAL_ASSETS,
+  VIRTUAL_SHARES,
 } from "../../lib/math";
 import {
   bytesEqual,
@@ -40,11 +42,11 @@ interface EarnDeskProps {
   userXlmBalance: bigint | null;
   pqLock: PqVaultLock | null;
   muxIdStr: string;
-  muxLpTotal: bigint;
+  muxLpTotal: bigint | null;
   busy: string | null;
   onMuxIdChange: (next: string) => void;
   onJumpToBucket: (bucketId: number) => void;
-  onDepositLp: (amountXlm: number, useMuxed: boolean, muxId: bigint) => void;
+  onDepositLp: (amountStroops: bigint, useMuxed: boolean, muxId: bigint) => void;
   onWithdrawLp: (shares: bigint) => void;
 }
 
@@ -107,8 +109,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   const maxWithdrawableShares = useMemo(() => {
     if (!poolState || userLpShares <= 0n) return 0n;
     if (maxWithdrawableXlm >= userLpValueXlm) return userLpShares;
-    if (userLpValueXlm <= 0n) return 0n;
-    return (userLpShares * maxWithdrawableXlm) / userLpValueXlm;
+    if (maxWithdrawableXlm <= 0n) return 0n;
+    const den = poolState.lp_xlm + VIRTUAL_ASSETS;
+    const maxByPool =
+      den > 0n ? (maxWithdrawableXlm * (poolState.lp_total_shares + VIRTUAL_SHARES)) / den : 0n;
+    return maxByPool < userLpShares ? maxByPool : userLpShares;
   }, [poolState, userLpShares, maxWithdrawableXlm, userLpValueXlm]);
 
   const tradeFeesXlm = useMemo(
@@ -156,10 +161,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     if (!parsedAmount.ok) return parsedAmount.error;
     if (side === "withdraw") {
       if (amountStroops > userLpShares) {
-        return `Exceeds your ${formatXlm(userLpShares, 2)} LP share balance.`;
+        return `Exceeds your ${formatXlm(userLpShares, 2)} LP balance.`;
       }
       if (amountStroops > maxWithdrawableShares) {
-        return `Exceeds idle buffer above 80% exposure cap (max ~${formatXlm(maxWithdrawableShares, 2)} sh).`;
+        return `Exceeds idle buffer above 80% exposure cap (max ~${formatXlm(maxWithdrawableShares, 2)} LP).`;
       }
     }
     if (side === "deposit" && userXlmBalance !== null && amountStroops > availableDepositStroops) {
@@ -189,7 +194,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     setSide(nextSide);
     setAmountTouched(false);
     if (nextSide === "withdraw") {
-      setAmountInput(stroopsToInputString(maxWithdrawableShares, 4));
+      setAmountInput(stroopsToInputString(maxWithdrawableShares, 7));
     } else {
       setAmountInput("250");
     }
@@ -198,12 +203,12 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   const applyPreset = (pct: number) => {
     setAmountTouched(false);
     if (side === "deposit") {
-      const base = userXlmBalance !== null ? availableDepositStroops : 2_500_000_000n;
-      const target = (base * BigInt(pct)) / 100n;
+      if (userXlmBalance === null) return;
+      const target = (availableDepositStroops * BigInt(pct)) / 100n;
       setAmountInput(stroopsToInputString(target, 2));
     } else {
       const target = (maxWithdrawableShares * BigInt(pct)) / 100n;
-      setAmountInput(stroopsToInputString(target, 4));
+      setAmountInput(stroopsToInputString(target, pct === 100 ? 7 : 4));
     }
   };
 
@@ -214,7 +219,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     if (!parsedAmount.ok) return;
     if (side === "deposit") {
       if (Boolean(poolConfig?.paused) || depositOverLimit || (useMuxed && !parsedMux.ok)) return;
-      onDepositLp(parsedAmount.value, useMuxed, parsedMux.ok ? parsedMux.value : 42n);
+      onDepositLp(amountStroops, useMuxed, parsedMux.ok ? parsedMux.value : 42n);
     } else {
       if (pqKeyMismatch || amountStroops <= 0n || amountStroops > maxWithdrawableShares) return;
       onWithdrawLp(amountStroops);
@@ -363,9 +368,16 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                     return (
                       <tr
                         key={Number(b.id)}
+                        tabIndex={0}
                         className="clickable-row"
                         title={`Trade ${b.name}`}
                         onClick={() => onJumpToBucket(Number(b.id))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onJumpToBucket(Number(b.id));
+                          }
+                        }}
                       >
                         <td>
                           <span className="row-inline" style={{ gap: "7px", fontWeight: 540 }}>
@@ -425,7 +437,9 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                   <span className="kv-label">
                     Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"} (CAP-0084)
                   </span>
-                  <span className="kv-val mono">{formatXlm(muxLpTotal)} XLM routed</span>
+                  <span className="kv-val mono">
+                    {muxLpTotal !== null ? `${formatXlm(muxLpTotal)} XLM routed` : "—"}
+                  </span>
                 </div>
               </div>
               <p className="prose-note" style={{ marginTop: "12px", fontSize: "12px" }}>
@@ -482,18 +496,32 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               </div>
             )}
 
-            <div className="preset-row" role="group" aria-label="Amount percentage presets">
-              {[25, 50, 75, 100].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  className="preset-btn interactive"
-                  disabled={side === "withdraw" && maxWithdrawableShares <= 0n}
-                  onClick={() => applyPreset(pct)}
-                >
-                  {pct === 100 ? "Max" : `${pct}%`}
-                </button>
-              ))}
+            <div className="preset-row" role="group" aria-label="Quick amount presets">
+              {side === "deposit" && userXlmBalance === null
+                ? ["25", "50", "100", "250"].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className="preset-btn interactive"
+                      onClick={() => {
+                        setAmountInput(v);
+                        setAmountTouched(false);
+                      }}
+                    >
+                      {v} XLM
+                    </button>
+                  ))
+                : [25, 50, 75, 100].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className="preset-btn interactive"
+                      disabled={side === "withdraw" && maxWithdrawableShares <= 0n}
+                      onClick={() => applyPreset(pct)}
+                    >
+                      {pct === 100 ? "Max" : `${pct}%`}
+                    </button>
+                  ))}
             </div>
 
             {/* Compact 1-Line CAP-0084 Progressive Disclosure (Enabled by default!) */}
@@ -583,15 +611,15 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                 <Lock size={12} aria-hidden="true" />
                 <span>
                   {pqKeyMismatch
-                    ? "PQ Vault key mismatch — unlock from the browser that armed this vault."
-                    : "PQ Vault armed — Withdraw auto-signs ML-DSA-65 proof."}
+                    ? "Vault key mismatch — unlock from the browser that enabled this lock."
+                    : "Vault locked — Withdraw auto-signs your quantum key."}
                 </span>
               </div>
             )}
 
             <div className="kv-list">
               <div className="kv-row">
-                <span className="kv-label">{side === "deposit" ? "You Receive" : "You Receive"}</span>
+                <span className="kv-label">You Receive</span>
                 <span className="kv-val mono">{estTicketOut}</span>
               </div>
               {side === "deposit" ? (
@@ -611,7 +639,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               type="submit"
               variant={side === "deposit" ? "long" : "primary"}
               size="lg"
-              pending={busy === "Deposit Earn Pool" || busy === "Withdraw Earn Pool"}
+              pending={
+                (side === "deposit" && busy === "Deposit Earn Pool") ||
+                (side === "withdraw" && busy === "Withdraw Earn Pool")
+              }
               pendingLabel={side === "deposit" ? "Depositing…" : "Withdrawing…"}
               label={side === "deposit" ? "Deposit XLM" : "Withdraw XLM"}
               icon={<ShieldCheck size={15} aria-hidden="true" />}

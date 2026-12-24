@@ -1,6 +1,6 @@
 const MAX_STROOPS = 10_000_000_000_000_000_000n; // 1T XLM / USD cap
 
-export function parsePositiveDecimalToStroops(
+export function parsePositiveDecimal(
   raw: string
 ): { ok: true; value: number; stroops: bigint } | { ok: false; error: string } {
   const trimmed = raw.trim();
@@ -19,12 +19,6 @@ export function parsePositiveDecimalToStroops(
   return { ok: true, value: Number(stroops) / 10_000_000, stroops };
 }
 
-export function parsePositiveDecimal(
-  raw: string
-): { ok: true; value: number; stroops: bigint } | { ok: false; error: string } {
-  return parsePositiveDecimalToStroops(raw);
-}
-
 export function parseMuxId(raw: string): { ok: true; value: bigint } | { ok: false; error: string } {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) {
@@ -39,14 +33,6 @@ export function parseMuxId(raw: string): { ok: true; value: bigint } | { ok: fal
   } catch {
     return { ok: false, error: "Invalid integer." };
   }
-}
-
-export function validateTokenSymbol(raw: string): { ok: true; value: string } | { ok: false; error: string } {
-  const clean = raw.trim().toUpperCase();
-  if (!/^[A-Z0-9_]{2,12}$/.test(clean)) {
-    return { ok: false, error: "Use 2–12 uppercase letters/numbers (e.g., ETH3L)." };
-  }
-  return { ok: true, value: clean };
 }
 
 export function validateEventTitle(raw: string): { ok: true; value: string } | { ok: false; error: string } {

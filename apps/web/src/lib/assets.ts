@@ -8,7 +8,6 @@ export interface CatalogAsset {
   source: OracleSourceKind;
   hasRedstone?: boolean;
   isCoinMargined?: boolean;
-  subtitle?: string;
 }
 
 // Verified live Stellar Testnet feeds on Reflector CEX, RedStone, and Reflector FX.
@@ -18,7 +17,7 @@ export const ORACLE_CATALOG: readonly CatalogAsset[] = [
   { symbol: "BTC", name: "Bitcoin", category: "majors", source: "cex", hasRedstone: true },
   { symbol: "ETH", name: "Ethereum", category: "majors", source: "cex", hasRedstone: true },
   { symbol: "SOL", name: "Solana", category: "majors", source: "cex" },
-  { symbol: "XLM", name: "Stellar Lumens", category: "majors", source: "cex", isCoinMargined: true, subtitle: "Coin-Margined" },
+  { symbol: "XLM", name: "Stellar Lumens", category: "majors", source: "cex", isCoinMargined: true },
 
   // Altcoins (7)
   { symbol: "XRP", name: "XRP", category: "altcoins", source: "cex" },
@@ -30,7 +29,7 @@ export const ORACLE_CATALOG: readonly CatalogAsset[] = [
   { symbol: "ATOM", name: "Cosmos", category: "altcoins", source: "cex" },
 
   // Gold & FX (9)
-  { symbol: "XAU", name: "Gold Spot (oz)", category: "fx", source: "fx", subtitle: "Gold Spot" },
+  { symbol: "XAU", name: "Gold Spot (oz)", category: "fx", source: "fx" },
   { symbol: "EUR", name: "Euro", category: "fx", source: "fx" },
   { symbol: "GBP", name: "British Pound", category: "fx", source: "fx" },
   { symbol: "CHF", name: "Swiss Franc", category: "fx", source: "fx" },

@@ -12,6 +12,7 @@ import { PredictDesk } from "./components/desks/PredictDesk";
 import { TradeDesk } from "./components/desks/TradeDesk";
 import { useUrlTab } from "./hooks/useUrlTab";
 import { useWicklessData } from "./hooks/useWicklessData";
+import { getAssetMeta } from "./lib/assets";
 import { translateSorobanError } from "./lib/errors";
 import { formatXlm, middleTruncate } from "./lib/format";
 import {
@@ -22,6 +23,7 @@ import {
   EXPLORER_CONTRACT_BASE,
   getOrCreatePqKeypair,
   invokeContract,
+  PoolState,
   PqVaultLock,
   readContract,
   readExistingPqKeypair,
@@ -62,6 +64,7 @@ export default function App() {
   const { tab, marketId, setTab, setMarketId } = useUrlTab();
   const [wallet, setWallet] = useState<WalletSession | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [stressBusy, setStressBusy] = useState<boolean>(false);
   const busyRef = useRef<boolean>(false);
   const [receipt, setReceipt] = useState<ReceiptNotice | null>(null);
   const [stressReplay, setStressReplay] = useState<KeyedStressReplay | null>(null);
@@ -135,6 +138,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setActivityOpen(false);
         setLibraryOpen((v) => !v);
         return;
       }
@@ -145,14 +149,18 @@ export default function App() {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
-      if (inEditable || e.metaKey || e.ctrlKey || e.altKey || libraryOpen || activityOpen) return;
+      if (inEditable || e.metaKey || e.ctrlKey || e.altKey || libraryOpen) return;
+
+      if (e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setActivityOpen((v) => !v);
+        return;
+      }
+      if (activityOpen) return;
 
       if (e.key === "/") {
         e.preventDefault();
         setLibraryOpen(true);
-      } else if (e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        setActivityOpen((v) => !v);
       } else if (e.key === "1") {
         setTab("trade");
       } else if (e.key === "2") {
@@ -189,7 +197,7 @@ export default function App() {
         setReceipt(notice);
         recordActivity(label, notice);
         await refresh(w.publicKey);
-        return notice.tone !== "err" ? (value ?? (true as unknown as T)) : null;
+        return notice.tone !== "err" ? (value ?? null) : null;
       } catch (err) {
         const translated = translateSorobanError(err);
         const errNotice: ReceiptNotice = {
@@ -245,7 +253,7 @@ export default function App() {
       setWallet(session);
       setReceipt({
         tone: "ok",
-        title: "Testnet Demo Sponsor Ready",
+        title: "Demo Wallet Ready",
         detail: `Auto-funded Stellar Testnet account ${middleTruncate(session.publicKey, 8, 6)}. Ready for 1-click transactions.`,
       });
     } catch (err) {
@@ -289,6 +297,7 @@ export default function App() {
   };
 
   const handleDisconnect = () => {
+    if (busyRef.current) return;
     setWallet(null);
     setReceipt({
       tone: "ok",
@@ -366,12 +375,13 @@ export default function App() {
         };
       } catch (refusalErr) {
         const translated = translateSorobanError(refusalErr);
+        if (translated.code !== 15) throw refusalErr;
         return {
           notice: {
             tone: "refusal",
             title: `On-Chain Refusal Verified — ${translated.headline}`,
             detail:
-              "Verified ML-DSA-65 Vault Lock is armed on Stellar Testnet, then attempted an unsigned withdrawal. The Soroban contract rejected it live.",
+              "Verified ML-DSA-65 Vault Lock is enabled on Stellar Testnet, then attempted an unsigned withdrawal. Soroban rejected it with Error #15 (VaultLocked).",
             txHash: lockTxHash,
             rawError: translated.raw,
           },
@@ -381,10 +391,12 @@ export default function App() {
 
   const handleTestCapRefusal = () =>
     void runAction("Test Cap Refusal", async (w) => {
-      const baseLp =
-        data.poolState && data.poolState.lp_xlm > 0n
-          ? data.poolState.lp_xlm
-          : xlmToStroops(10_000);
+      const liveState =
+        data.poolState ?? (await readContract<PoolState>(CONTRACT_ID, "get_state", [], w.publicKey));
+      const baseLp = liveState.lp_xlm;
+      if (baseLp <= 0n) {
+        throw new Error("Live Earn Pool liquidity is zero — deposit LP liquidity before testing the exposure cap.");
+      }
       const oversized = baseLp * 2n;
       try {
         await readContract(
@@ -402,11 +414,12 @@ export default function App() {
         };
       } catch (refusalErr) {
         const translated = translateSorobanError(refusalErr);
+        if (translated.code !== 8) throw refusalErr;
         return {
           notice: {
             tone: "refusal",
             title: `On-Chain Refusal Verified — ${translated.headline}`,
-            detail: `Simulated a ${formatXlm(oversized, 0)} XLM leveraged order against live Testnet pool depth. Soroban enforced the 80% safety cap.`,
+            detail: `Simulated a ${formatXlm(oversized, 0)} XLM leveraged order against live Testnet pool depth. Soroban enforced the 80% safety cap (Error #8).`,
             rawError: translated.raw,
           },
         };
@@ -414,19 +427,24 @@ export default function App() {
     });
 
   // --- Trade Desk Actions ---
-  const handleBuyToken = (bucketId: number, amountXlm: number) =>
+  const handleBuyToken = (bucketId: number, amountStroops: bigint) =>
     void runAction("Buy Token", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "buy_token", [
         scAddr(w.publicKey),
         scU32(bucketId),
-        scI128(xlmToStroops(amountXlm)),
+        scI128(amountStroops),
       ]);
-      const name = data.buckets.find((b) => Number(b.id) === bucketId)?.name ?? `Token #${bucketId}`;
+      const bucket = data.buckets.find((b) => Number(b.id) === bucketId);
+      const name = bucket?.name ?? `Token #${bucketId}`;
+      const feedDesc =
+        bucket && getAssetMeta(bucket.asset).hasRedstone
+          ? "Reflector + RedStone 2-source median"
+          : "live Reflector SEP-40 oracle";
       return {
         notice: {
           tone: "ok",
-          title: `Bought ${amountXlm} XLM of ${name}`,
-          detail: "Zero liquidation · 80% safety cap and live multi-oracle guard verified on-chain.",
+          title: `Bought ${formatXlm(amountStroops, 2)} XLM of ${name}`,
+          detail: `Zero liquidation · 80% safety cap and ${feedDesc} verified on-chain.`,
           txHash: res.txHash,
         },
       };
@@ -464,14 +482,19 @@ export default function App() {
         scI128(shares),
         scOptBytes(sig),
       ]);
-      const name = data.buckets.find((b) => Number(b.id) === bucketId)?.name ?? `Token #${bucketId}`;
+      const bucket = data.buckets.find((b) => Number(b.id) === bucketId);
+      const name = bucket?.name ?? `Token #${bucketId}`;
+      const feedDesc =
+        bucket && getAssetMeta(bucket.asset).hasRedstone
+          ? "Reflector + RedStone 2-source median"
+          : "live Reflector SEP-40 oracle";
       return {
         notice: {
           tone: "ok",
-          title: `Sold ${formatXlm(shares, 2)} ${name} shares`,
+          title: `Sold ${formatXlm(shares, 2)} ${name}`,
           detail: sig
             ? "Verified 3,309 B NIST ML-DSA-65 post-quantum signature on-chain and settled to XLM."
-            : "Settled directly back to Native XLM via live multi-oracle guard.",
+            : `Settled directly back to Native XLM via ${feedDesc}.`,
           txHash: res.txHash,
         },
       };
@@ -512,12 +535,19 @@ export default function App() {
     });
 
   const handleRunStress = async (asset: string, crashBps: number) => {
-    setBusy("Stress Replay");
+    setStressBusy(true);
     try {
       const start =
         data.quotes[asset]?.median_price_e7 ??
         data.buckets.find((b) => b.asset === asset)?.last_price_e7;
-      if (!start) return;
+      if (!start) {
+        setReceipt({
+          tone: "err",
+          title: `No live ${asset} oracle quote available`,
+          detail: "Sync live oracle feeds and try again.",
+        });
+        return;
+      }
       const res = await readContract<StressReplayResult>(CONTRACT_ID, "simulate_wick_stress", [
         scI128(start),
         scI128(BigInt(crashBps)),
@@ -532,23 +562,23 @@ export default function App() {
         rawError: translated.raw,
       });
     } finally {
-      setBusy(null);
+      setStressBusy(false);
     }
   };
 
   // --- Predict Desk Actions ---
-  const handleBet = (marketId: number, outcome: number, amountXlm: number) =>
+  const handleBet = (marketId: number, outcome: number, amountStroops: bigint) =>
     void runAction("Place Bet", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "bet_prediction", [
         scAddr(w.publicKey),
         scU32(marketId),
         scU32(outcome),
-        scI128(xlmToStroops(amountXlm)),
+        scI128(amountStroops),
       ]);
       return {
         notice: {
           tone: "ok",
-          title: `Staked ${amountXlm} XLM on Market #${marketId}`,
+          title: `Bet ${formatXlm(amountStroops, 2)} XLM on Market #${marketId}`,
           detail: "1.0% fee routed to Earn Pool LPs · 0-stroop balance conservation verified.",
           txHash: res.txHash,
         },
@@ -602,8 +632,10 @@ export default function App() {
           title: "Created Permissionless Prediction Market",
           detail:
             params.kind === 2
-              ? "Resolves via open bonded proposal + challenge window."
-              : `Auto-settles on-chain via live ${params.asset} multi-oracle median price.`,
+              ? "Resolves via open bonded proposal + dispute window."
+              : getAssetMeta(params.asset).hasRedstone
+              ? `Auto-settles on-chain via live ${params.asset} Reflector + RedStone 2-source median.`
+              : `Auto-settles on-chain via live ${params.asset} Reflector SEP-40 oracle.`,
           txHash: res.txHash,
         },
       };
@@ -612,11 +644,16 @@ export default function App() {
   const handleResolvePrice = (marketId: number) =>
     void runAction("Resolve Price Market", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "resolve_price_prediction", [scU32(marketId)]);
+      const m = data.predictions.find((p) => Number(p.id) === marketId);
+      const feedDesc =
+        m && getAssetMeta(m.asset).hasRedstone
+          ? "live Reflector + RedStone 2-source median"
+          : "live Reflector SEP-40 oracle";
       return {
         notice: {
           tone: "ok",
-          title: `Market #${marketId} Settled via Live Oracles`,
-          detail: "Winning outcome locked from Reflector + RedStone median feed.",
+          title: `Market #${marketId} Settled`,
+          detail: `Winning outcome locked on-chain from ${feedDesc}.`,
           txHash: res.txHash,
         },
       };
@@ -629,11 +666,12 @@ export default function App() {
         scU32(marketId),
         scU32(outcome),
       ]);
+      const bondLabel = data.poolConfig ? `${formatXlm(data.poolConfig.bond_amount, 0)} XLM` : "Proposer";
       return {
         notice: {
           tone: "ok",
           title: `Outcome Proposed for Market #${marketId}`,
-          detail: "50 XLM proposer bond posted on-chain. Challenge window is open.",
+          detail: `${bondLabel} bond posted on-chain. Dispute window is open.`,
           txHash: res.txHash,
         },
       };
@@ -645,11 +683,12 @@ export default function App() {
         scAddr(w.publicKey),
         scU32(marketId),
       ]);
+      const bondLabel = data.poolConfig ? `${formatXlm(data.poolConfig.bond_amount, 0)} XLM` : "Challenger";
       return {
         notice: {
           tone: "refusal",
           title: `Disputed Proposal on Market #${marketId}`,
-          detail: "50 XLM challenger bond matched on-chain. Escalated to 2-of-3 Post-Quantum ML-DSA-65 referees.",
+          detail: `${bondLabel} bond matched on-chain. Testnet referee keys are burned for trustlessness; full stake + bond refund unlocks after 24h.`,
           txHash: res.txHash,
         },
       };
@@ -701,19 +740,19 @@ export default function App() {
     });
 
   // --- Earn Desk Actions ---
-  const handleDepositLp = (amountXlm: number, useMuxed: boolean, muxId: bigint) =>
+  const handleDepositLp = (amountStroops: bigint, useMuxed: boolean, muxId: bigint) =>
     void runAction("Deposit Earn Pool", async (w) => {
       if (useMuxed) {
         const muxW = encodeMuxedContractW(CONTRACT_ID, muxId);
         const res = await invokeContract(w, CONTRACT_ID, "deposit_lp_muxed", [
           scAddr(w.publicKey),
           scAddr(muxW),
-          scI128(xlmToStroops(amountXlm)),
+          scI128(amountStroops),
         ]);
         return {
           notice: {
             tone: "ok",
-            title: `Deposited ${amountXlm} XLM via CAP-0084`,
+            title: `Deposited ${formatXlm(amountStroops, 2)} XLM via CAP-0084`,
             detail: `Routed to muxed sub-account #${muxId.toString()} (${middleTruncate(muxW, 10, 8)}).`,
             txHash: res.txHash,
           },
@@ -721,12 +760,12 @@ export default function App() {
       }
       const res = await invokeContract(w, CONTRACT_ID, "deposit_lp", [
         scAddr(w.publicKey),
-        scI128(xlmToStroops(amountXlm)),
+        scI128(amountStroops),
       ]);
       return {
         notice: {
           tone: "ok",
-          title: `Deposited ${amountXlm} XLM to Earn Pool`,
+          title: `Deposited ${formatXlm(amountStroops, 2)} XLM to Earn Pool`,
           detail: "Earning 80% of leveraged token and prediction market fees.",
           txHash: res.txHash,
         },
@@ -909,6 +948,7 @@ export default function App() {
               nowSec={nowSec}
               lastSyncedAt={data.lastSyncedAt}
               stressReplay={stressReplay}
+              stressBusy={stressBusy}
               busy={busy}
               onBuyToken={handleBuyToken}
               onSellToken={handleSellToken}

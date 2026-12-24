@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type WorkspaceTab = "trade" | "predict" | "earn" | "vault";
 
@@ -26,30 +26,34 @@ export function useUrlTab(): {
   setMarketId: (next: number | null) => void;
 } {
   const [state, setState] = useState(readUrlState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const syncUrl = useCallback((nextTab: WorkspaceTab, nextMarket: number | null) => {
     const normalizedMarket = nextTab === "predict" ? nextMarket : null;
-    setState((prev) => {
-      if (prev.tab === nextTab && prev.marketId === normalizedMarket) return prev;
-      if (typeof window !== "undefined") {
-        const url = new URL(window.location.href);
-        url.searchParams.set("tab", nextTab);
-        if (nextTab === "predict" && normalizedMarket !== null) {
-          url.searchParams.set("market", String(normalizedMarket));
-        } else {
-          url.searchParams.delete("market");
-        }
-        window.history.pushState({}, "", url.toString());
+    const prev = stateRef.current;
+    if (prev.tab === nextTab && prev.marketId === normalizedMarket) return;
+
+    const nextState = { tab: nextTab, marketId: normalizedMarket };
+    stateRef.current = nextState;
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", nextTab);
+      if (nextTab === "predict" && normalizedMarket !== null) {
+        url.searchParams.set("market", String(normalizedMarket));
+      } else {
+        url.searchParams.delete("market");
       }
-      return { tab: nextTab, marketId: normalizedMarket };
-    });
+      window.history.pushState({}, "", url.toString());
+    }
+    setState(nextState);
   }, []);
 
   const setTab = useCallback(
     (next: WorkspaceTab) => {
-      syncUrl(next, next === "predict" ? state.marketId : null);
+      syncUrl(next, null);
     },
-    [syncUrl, state.marketId]
+    [syncUrl]
   );
 
   const setMarketId = useCallback(

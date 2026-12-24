@@ -8,7 +8,6 @@ import {
   PredictionMarket,
   readAccountXlmBalance,
   readContract,
-  readReflectorLastPrice,
   readUserPredictionPositions,
   scAddr,
   scSym,
@@ -69,10 +68,12 @@ export function useWicklessData(
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<WicklessLiveData>(EMPTY_DATA);
-  const [muxLpTotal, setMuxLpTotal] = useState<bigint>(0n);
+  const [muxLpTotal, setMuxLpTotal] = useState<bigint | null>(null);
   const [nowSec, setNowSec] = useState<number>(() => Math.floor(Date.now() / 1000));
 
   const reqIdRef = useRef(0);
+  const walletPubRef = useRef<string | undefined>(walletPub);
+  walletPubRef.current = walletPub;
   const prevWalletPubRef = useRef<string | undefined>(walletPub);
 
   useEffect(() => {
@@ -106,7 +107,7 @@ export function useWicklessData(
           if (!cancelled) setMuxLpTotal(val);
         })
         .catch(() => {
-          if (!cancelled) setMuxLpTotal(0n);
+          if (!cancelled) setMuxLpTotal(null);
         });
     }, 220);
     return () => {
@@ -132,7 +133,6 @@ export function useWicklessData(
 
         if (reqId !== reqIdRef.current) return;
 
-        const cfg = cfgRes.ok ? cfgRes.value : null;
         const quotes: Record<string, OracleQuote> = {};
         CORE_QUOTE_ASSETS.forEach((sym, i) => {
           const q = coreQuotes[i];
@@ -172,9 +172,7 @@ export function useWicklessData(
           const extraList = Array.from(extraAssets);
           const extraResults = await Promise.all(
             extraList.map((sym) =>
-              readContract<OracleQuote>(contractId, "get_live_quote", [scSym(sym)], pub).catch(() =>
-                readReflectorLastPrice(sym, cfg)
-              )
+              readContract<OracleQuote>(contractId, "get_live_quote", [scSym(sym)], pub).catch(() => null)
             )
           );
           if (reqId !== reqIdRef.current) return;
@@ -188,7 +186,7 @@ export function useWicklessData(
         let userXlmBal: bigint | null = null;
         let pqRes: { ok: true; value: PqVaultLock | null } | { ok: false } = { ok: true, value: null };
         const userBucketShares: Record<number, bigint> = {};
-        let userPredictionPositions: Record<number, UserPredictionPosition> = {};
+        let userPredictionPositions: Record<number, UserPredictionPosition> | null = {};
 
         if (pub) {
           const [lpR, xlmBal, pqR, predPos, ...bShares] = await Promise.all([
@@ -214,6 +212,8 @@ export function useWicklessData(
         }
 
         if (reqId !== reqIdRef.current) return;
+        const stillMatchesWallet =
+          Boolean(pub) && (overridePub !== undefined || walletPubRef.current === pub);
 
         setData((prev) => ({
           poolState: st,
@@ -222,11 +222,19 @@ export function useWicklessData(
           quotes: { ...prev.quotes, ...quotes },
           buckets: buckets.length > 0 || bucketCount === 0 ? buckets : prev.buckets,
           predictions: predictions.length > 0 || predCount === 0 ? predictions : prev.predictions,
-          userBucketShares: pub ? { ...prev.userBucketShares, ...userBucketShares } : {},
-          userPredictionPositions: pub ? userPredictionPositions : {},
-          userLpShares: pub ? (userLpRes.ok ? userLpRes.value : prev.userLpShares) : 0n,
-          userXlmBalance: pub ? (userXlmBal !== null ? userXlmBal : prev.userXlmBalance) : null,
-          pqLock: pub ? (pqRes.ok ? pqRes.value : prev.pqLock) : null,
+          userBucketShares: stillMatchesWallet ? { ...prev.userBucketShares, ...userBucketShares } : {},
+          userPredictionPositions: stillMatchesWallet
+            ? userPredictionPositions !== null
+              ? userPredictionPositions
+              : prev.userPredictionPositions
+            : {},
+          userLpShares: stillMatchesWallet ? (userLpRes.ok ? userLpRes.value : prev.userLpShares) : 0n,
+          userXlmBalance: stillMatchesWallet
+            ? userXlmBal !== null
+              ? userXlmBal
+              : prev.userXlmBalance
+            : null,
+          pqLock: stillMatchesWallet ? (pqRes.ok ? pqRes.value : prev.pqLock) : null,
           lastSyncedAt: Date.now(),
         }));
         setError(null);

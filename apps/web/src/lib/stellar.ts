@@ -219,8 +219,8 @@ export async function ensureDemoWallet(): Promise<WalletSession> {
 
 export async function resetDemoWallet(): Promise<WalletSession> {
   const kp = StellarSdk.Keypair.random();
-  localStorage.setItem(DEMO_STORAGE_KEY, kp.secret());
   await fundViaFriendbot(kp.publicKey());
+  localStorage.setItem(DEMO_STORAGE_KEY, kp.secret());
   return { mode: "demo", publicKey: kp.publicKey(), demoSecret: kp.secret() };
 }
 
@@ -241,7 +241,7 @@ function extractFreighterError(err: unknown, fallback: string): string {
 export async function connectFreighterWallet(): Promise<WalletSession> {
   const conn = await Freighter.isConnected();
   if (!conn.isConnected) {
-    throw new Error("Freighter extension not detected. Install Freighter or choose Demo Sponsor for 1-click Testnet testing.");
+    throw new Error("Freighter extension not detected. Install Freighter or click Try Demo (10k XLM) for instant Testnet testing.");
   }
   const access = await Freighter.requestAccess();
   if (access.error || !access.address) {
@@ -251,7 +251,7 @@ export async function connectFreighterWallet(): Promise<WalletSession> {
     const net = await Freighter.getNetwork();
     if (net.network && net.network.toUpperCase() !== "TESTNET") {
       throw new Error(
-        `Freighter is set to ${net.network}. Switch Freighter to Stellar Testnet or use 1-Click Demo Sponsor.`
+        `Freighter is set to ${net.network}. Switch Freighter to Stellar Testnet or click Try Demo (10k XLM).`
       );
     }
   } catch (err) {
@@ -519,7 +519,7 @@ export async function readUserPredictionPositions(
   contractId: string,
   walletPub: string,
   predictions: PredictionMarket[]
-): Promise<Record<number, UserPredictionPosition>> {
+): Promise<Record<number, UserPredictionPosition> | null> {
   const result: Record<number, UserPredictionPosition> = {};
   if (predictions.length === 0) return result;
 
@@ -593,11 +593,28 @@ export async function readUserPredictionPositions(
     for (const pos of Object.values(result)) {
       pos.totalStake = pos.stakesByOutcome.reduce((acc, v) => acc + v, 0n);
     }
+    return result;
   } catch {
-    // Gracefully return empty positions if RPC ledger lookup fails
+    // Return null on transient RPC failure so caller preserves last known positions
+    return null;
   }
+}
 
-  return result;
+function formatXdrResult(r: unknown): string {
+  if (!r) return "";
+  if (typeof r === "string") return r;
+  if (typeof (r as { toXDR?: (enc?: string) => string }).toXDR === "function") {
+    try {
+      return (r as { toXDR: (enc: string) => string }).toXDR("base64");
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    return JSON.stringify(r);
+  } catch {
+    return String(r);
+  }
 }
 
 export async function invokeContract(
@@ -646,7 +663,7 @@ export async function invokeContract(
   const finalTx = StellarSdk.TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
   const sendRes = await rpcServer.sendTransaction(finalTx);
   if (sendRes.status === "ERROR") {
-    throw new Error(`Transaction rejected: ${JSON.stringify(sendRes.errorResult)}`);
+    throw new Error(`Transaction rejected: ${formatXdrResult(sendRes.errorResult)}`);
   }
   if (sendRes.status === "TRY_AGAIN_LATER") {
     throw new Error("TRY_AGAIN_LATER: Stellar Testnet RPC is busy. Please retry.");
@@ -660,7 +677,10 @@ export async function invokeContract(
       return { txHash: sendRes.hash, result: retval };
     }
     if (status.status === "FAILED") {
-      const diag = "resultXdr" in status && status.resultXdr ? ` (${String(status.resultXdr).slice(0, 120)})` : "";
+      const diag =
+        "resultXdr" in status && status.resultXdr
+          ? ` (${formatXdrResult(status.resultXdr).slice(0, 120)})`
+          : "";
       throw new Error(`Transaction failed on-chain (hash: ${sendRes.hash})${diag}`);
     }
   }

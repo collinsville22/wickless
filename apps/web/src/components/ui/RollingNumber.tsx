@@ -42,7 +42,7 @@ function renderSegment(str: string, keyPrefix: string) {
 }
 
 /**
- * Benji Taylor mechanical vertical digit odometer paired with split-decimal hierarchy.
+ * Mechanical vertical digit odometer paired with split-decimal hierarchy.
  * Screen readers receive the exact string via sr-only; visual digits roll smoothly without jitter.
  */
 export const RollingNumber: React.FC<RollingNumberProps> = ({

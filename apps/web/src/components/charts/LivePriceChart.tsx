@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Activity } from "lucide-react";
+import { getAssetMeta } from "../../lib/assets";
 import { formatSmartUsdNumber } from "../../lib/format";
 import { PoolConfig, PricePoint, readReflectorHistory } from "../../lib/stellar";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
@@ -35,7 +36,7 @@ function computeEmaSeries(points: PricePoint[]): number[] {
 
 /**
  * Resample any series to a fixed SAMPLES=48 points and build a smooth Catmull-Rom cubic Bezier path
- * so CSS `transition: d` smoothly morphs between 2H / 6H / 24H datasets (stageshow/kit/chart.tsx).
+ * so CSS `transition: d` smoothly morphs between 2H / 6H / 24H datasets.
  */
 function buildResampledSmoothPath(
   vals: number[],
@@ -118,6 +119,14 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
   });
 
   const prevAssetRef = useRef<string>(asset);
+  const oracleId = useMemo(() => {
+    if (!poolConfig) return null;
+    return getAssetMeta(asset).source === "fx"
+      ? poolConfig.oracles.reflector_fx
+      : poolConfig.oracles.reflector_cex;
+  }, [asset, poolConfig]);
+  const poolConfigRef = useRef(poolConfig);
+  poolConfigRef.current = poolConfig;
 
   useEffect(() => {
     let cancelled = false;
@@ -128,7 +137,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
     setLoading(true);
     setScrubPos((p) => ({ ...p, visible: false }));
     onScrubChange?.(null);
-    void readReflectorHistory(asset, tf, poolConfig)
+    void readReflectorHistory(asset, tf, poolConfigRef.current)
       .then((pts) => {
         if (!cancelled) setPoints(pts);
       })
@@ -141,13 +150,13 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [asset, tf, poolConfig]);
+  }, [asset, tf, oracleId]);
 
   const emaPoints = useMemo(() => computeEmaSeries(points), [points]);
 
   const W = 620;
   const H = 224;
-  const PAD = { top: 16, right: 12, bottom: 26, left: 64 };
+  const PAD = { top: 16, right: 20, bottom: 26, left: 72 };
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
 
@@ -226,7 +235,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
   };
 
   const handleLeave = () => {
-    // Fade out cleanly right where the crosshair was (Benji chart-scrub rule)
+    // Fade out cleanly in place without snapping back to origin
     setScrubPos((p) => ({ ...p, visible: false }));
     onScrubChange?.(null);
   };
@@ -247,7 +256,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
             type="button"
             className="ema-toggle interactive"
             aria-pressed={showEma}
-            title="5-minute smoothed EMA (300s) that clamps sudden flash wicks"
+            title="Visual 5-minute smoothing reference overlay (on-chain bucket EMA updates on every trade or sync)"
             onClick={() => setShowEma((v) => !v)}
           >
             <span className="ema-dash-swatch" aria-hidden="true" />
@@ -327,12 +336,14 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
             );
           })}
 
-          {xTickIdxs.map((idx) => (
+          {xTickIdxs.map((idx, tickPos) => (
             <text
               key={idx}
               x={xOf(idx)}
               y={H - 5}
-              textAnchor="middle"
+              textAnchor={
+                tickPos === 0 ? "start" : tickPos === xTickIdxs.length - 1 ? "end" : "middle"
+              }
               fontSize="11"
               fill="var(--ink-muted)"
               className="mono"
@@ -373,6 +384,7 @@ export const LivePriceChart: React.FC<LivePriceChartProps> = ({
             r="4"
             fill={strokeColor}
             className="live-pulse"
+            style={{ transition: "cy 520ms var(--ease-travel)" }}
           />
 
           {/* Continuous path-tracking scrub hairline & ringed dot */}

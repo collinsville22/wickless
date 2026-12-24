@@ -14,9 +14,9 @@ interface RangeHistogramProps {
 }
 
 /**
- * Kalshi / Swiss Clearinghouse Precision Distribution:
+ * Precision Price Range Distribution:
  * Borderless architectural rows with full-bleed proportional fill underlay,
- * zero 2-line label wrapping, live Spot indicator dot, and right-aligned % + multiplier.
+ * live Spot indicator dot, and right-aligned odds + implied probability.
  */
 export const RangeHistogram: React.FC<RangeHistogramProps> = ({
   thresholdsE7,

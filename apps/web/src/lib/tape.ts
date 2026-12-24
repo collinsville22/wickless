@@ -14,7 +14,6 @@ export interface OnChainTapeItem {
   method: string;
   actor: string;
   amountStroops: bigint;
-  direction: "in" | "out" | "neutral";
   bucketId?: number;
   marketId?: number;
   outcome?: number;
@@ -120,8 +119,6 @@ async function hydrateTxOperation(txHash: string, contractId: string): Promise<H
       const parsed: HydratedTxOp = { method, actor };
       if (method === "buy_token" || method === "sell_token") {
         if (decoded[3] !== null && decoded[3] !== undefined) parsed.bucketId = Number(decoded[3]);
-      } else if (method === "sync_token") {
-        if (decoded[2] !== null && decoded[2] !== undefined) parsed.bucketId = Number(decoded[2]);
       } else if (method === "bet_prediction" || method === "propose_event_outcome") {
         if (decoded[3] !== null && decoded[3] !== undefined) parsed.marketId = Number(decoded[3]);
         if (decoded[4] !== null && decoded[4] !== undefined) parsed.outcome = Number(decoded[4]);
@@ -131,7 +128,7 @@ async function hydrateTxOperation(txHash: string, contractId: string): Promise<H
         method === "challenge_event_outcome"
       ) {
         if (decoded[3] !== null && decoded[3] !== undefined) parsed.marketId = Number(decoded[3]);
-      } else if (method === "resolve_price_prediction" || method === "finalize_event_outcome") {
+      } else if (method === "finalize_event_outcome") {
         if (decoded[2] !== null && decoded[2] !== undefined) parsed.marketId = Number(decoded[2]);
       } else if (method === "resolve_dispute_pq") {
         if (decoded[2] !== null && decoded[2] !== undefined) parsed.marketId = Number(decoded[2]);
@@ -246,7 +243,8 @@ export async function fetchOnChainProtocolTape(
     const direction: "in" | "out" = toAddr === contractId ? "in" : "out";
     const actor = direction === "in" ? fromAddr : toAddr;
     const { amount, muxId } = parseSacValueJson(ev.valueJson);
-    const tsSec = ev.ledgerClosedAt ? Math.floor(Date.parse(ev.ledgerClosedAt) / 1000) : Math.floor(Date.now() / 1000);
+    const parsedMs = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) : NaN;
+    const tsSec = Number.isFinite(parsedMs) ? Math.floor(parsedMs / 1000) : Math.floor(Date.now() / 1000);
 
     uniqueByTx.set(ev.txHash, {
       txHash: ev.txHash,
@@ -275,7 +273,6 @@ export async function fetchOnChainProtocolTape(
           method: op?.method ?? (item.direction === "in" ? "transfer_in" : "transfer_out"),
           actor: op?.actor || item.actor,
           amountStroops: item.amount,
-          direction: item.direction,
           bucketId: op?.bucketId,
           marketId: op?.marketId,
           outcome: op?.outcome,

@@ -1,6 +1,5 @@
 // Exact BigInt mirrors of contracts/wickless-pool/src/math.rs & lib.rs
 export const BPS_DENOM = 10_000n;
-export const PRICE_SCALE = 10_000_000n;
 export const VIRTUAL_SHARES = 1_000n;
 export const VIRTUAL_ASSETS = 1_000n;
 export const MAX_EXPOSURE_BPS = 8_000n;

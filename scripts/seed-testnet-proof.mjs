@@ -2,7 +2,7 @@
 /**
  * WICKLESS — Live Stellar Testnet (Protocol 30) Multi-Wallet Proof Seeder
  *
- * Executes ~40+ real, independent-wallet transactions against the live deployed
+ * Executes 55 additional real, independent-wallet transactions (68 total) against the live deployed
  * Protocol 30 contract so judges see deep live markets, real CAP-0084 muxed LP
  * accounts, a live ML-DSA-65 signed token sell, settled+claimed price & bonded
  * event markets, AND an expired "Settle Ready" market waiting for 1-click oracle

@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     testutils::{Address as _, Ledger, MuxedAddress as _},
-    token::{StellarAssetClient, TokenClient},
+    token::StellarAssetClient,
     Address, BytesN, Env, MuxedAddress, String, Symbol, Vec,
 };
 
@@ -266,7 +266,6 @@ fn test_pq_vault_blocks_unsigned_withdrawal() {
         Err(Ok(Error::VaultLocked))
     );
     assert!(pool.check_conservation());
-    let _ = TokenClient::new(&env, &token_id).balance(&pool_id);
 }
 
 #[test]
@@ -422,5 +421,58 @@ fn test_depth_ema_flash_lp_guard_and_anomaly_withdraw_safety() {
     let swept = pool.sweep_fee_reserve(&treasury);
     assert!(swept > 0);
     assert_eq!(pool.get_state().fee_reserve_xlm, 0);
+    assert!(pool.check_conservation());
+}
+
+#[test]
+fn test_resolve_dispute_pq_guards() {
+    let (env, _admin, token_id, pool_id) = setup();
+    let pool = WicklessPoolClient::new(&env, &pool_id);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    mint(&env, &token_id, &alice, 500_0000000);
+    mint(&env, &token_id, &bob, 500_0000000);
+
+    let now = env.ledger().timestamp();
+    let ev = pool.create_prediction(
+        &alice,
+        &String::from_str(&env, "Dispute PQ Guard Market"),
+        &PredictionKind::EventOptimistic,
+        &Symbol::new(&env, "EVENT"),
+        &Vec::new(&env),
+        &2,
+        &(now + 30),
+    );
+    pool.bet_prediction(&alice, &ev, &0, &100_0000000);
+    pool.bet_prediction(&bob, &ev, &1, &100_0000000);
+
+    let dummy_sig = BytesN::from_array(&env, &[0u8; 3309]);
+
+    // Must fail before the market is disputed
+    assert_eq!(
+        pool.try_resolve_dispute_pq(&ev, &0, &0, &dummy_sig, &1, &dummy_sig),
+        Err(Ok(Error::PredictionNotDisputed))
+    );
+
+    env.ledger().set_timestamp(now + 40);
+    pool.propose_event_outcome(&alice, &ev, &0);
+    pool.challenge_event_outcome(&bob, &ev);
+
+    // Invalid winning outcome index
+    assert_eq!(
+        pool.try_resolve_dispute_pq(&ev, &2, &0, &dummy_sig, &1, &dummy_sig),
+        Err(Ok(Error::InvalidOutcomeCount))
+    );
+    // Duplicate referee index
+    assert_eq!(
+        pool.try_resolve_dispute_pq(&ev, &0, &1, &dummy_sig, &1, &dummy_sig),
+        Err(Ok(Error::DuplicateReferee))
+    );
+    // Out-of-range referee index
+    assert_eq!(
+        pool.try_resolve_dispute_pq(&ev, &0, &0, &dummy_sig, &9, &dummy_sig),
+        Err(Ok(Error::InvalidPostQuantumSig))
+    );
     assert!(pool.check_conservation());
 }

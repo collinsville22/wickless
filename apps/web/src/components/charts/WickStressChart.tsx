@@ -27,8 +27,8 @@ const SCENARIO_SPECS: Record<ScenarioId, ScenarioMeta> = {
   },
   wick18: {
     id: "wick18",
-    longLabel: "-18% Flash Crash",
-    shortLabel: "+18% Squeeze",
+    longLabel: "-18% Wick",
+    shortLabel: "+18% Wick",
     crashBps: 1800,
     spotDeltaPct: [0, 0.2, -0.4, -1.6, -18.0, -8.5, -2.2, -0.6, 0.5, 1.2, 1.8],
     dtStepSec: [0, 2, 2, 2, 1, 2, 3, 6, 12, 15, 15],
@@ -78,7 +78,8 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
 
   const isShort = targetLev < 0;
   const spec = SCENARIO_SPECS[scenarioId];
-  const baseSpotE7 = spotPriceE7 && spotPriceE7 > 0n ? spotPriceE7 : 470_000_000_000n;
+  const hasLiveSpot = Boolean(spotPriceE7 && spotPriceE7 > 0n);
+  const baseSpotE7 = hasLiveSpot ? (spotPriceE7 as bigint) : 0n;
   const baseSpotUsd = Number(baseSpotE7) / 1e7;
 
   const { spotPath, wicklessPath, classicPath, liqIndex } = useMemo(() => {
@@ -87,6 +88,10 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
 
     const wPath: number[] = [100];
     const cPath: number[] = [100];
+
+    if (baseSpotE7 <= 0n) {
+      return { spotPath: spots, wicklessPath: wPath, classicPath: cPath, liqIndex: null };
+    }
 
     let curBucket = 10_000_000_000n;
     let lastP = baseSpotE7;
@@ -209,7 +214,8 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
             type="button"
             className="btn btn-sm interactive"
             data-leading="true"
-            disabled={busy || !spotPriceE7}
+            disabled={busy || !hasLiveSpot}
+            title="Run canonical +3x Long 1-second crash check on live Stellar Testnet contract"
             onClick={() => onVerifyOnChain(spec.crashBps)}
           >
             <ShieldCheck size={13} aria-hidden="true" />
@@ -218,25 +224,45 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
         </div>
       </div>
 
-      {/* Single quiet readout line (replaces heavy legend) */}
-      <div className="row-between tnum" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
-        <div className="row-inline" style={{ gap: "14px" }}>
-          <span>
-            WICKLESS {targetLev > 0 ? `+${targetLev}x` : `${targetLev}x`}:{" "}
-            <strong className="mono text-long">{wicklessVal.toFixed(1)}%</strong>
-          </span>
-          <span>
-            Classic {isShort ? "-5x" : "+5x"}:{" "}
-            <strong className="mono text-short">
-              {classicDead ? "Liquidated" : `${classicVal.toFixed(1)}%`}
-            </strong>
-          </span>
-          <span>
-            {asset} <strong className="mono" style={{ color: "var(--ink)" }}>{formatSmartUsdNumber(spotUsdAtTick)}</strong>
-          </span>
+      {!hasLiveSpot ? (
+        <div
+          style={{
+            height: "224px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "var(--ink-muted)",
+            fontSize: "13px",
+            background: "var(--surface)",
+            border: "1px solid var(--border-subtle)",
+            borderRadius: "var(--r-control)",
+          }}
+        >
+          Waiting for live {asset} oracle quote…
         </div>
-        <span className="mono">t = {TIME_TICKS[activeIdx]}</span>
-      </div>
+      ) : (
+        <>
+          {/* Single quiet readout line (deterministic client-side preview of exact contract math) */}
+          <div className="row-between tnum" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
+            <div className="row-inline" style={{ gap: "14px" }}>
+              <span>
+                WICKLESS {targetLev > 0 ? `+${targetLev}x` : `${targetLev}x`}:{" "}
+                <strong className="mono text-long">{wicklessVal.toFixed(1)}%</strong>
+              </span>
+              <span>
+                Classic {isShort ? "-5x" : "+5x"}:{" "}
+                <strong className="mono text-short">
+                  {classicDead ? "Liquidated" : `${classicVal.toFixed(1)}%`}
+                </strong>
+              </span>
+              <span>
+                {asset} <strong className="mono" style={{ color: "var(--ink)" }}>{formatSmartUsdNumber(spotUsdAtTick)}</strong>
+              </span>
+            </div>
+            <span className="mono" title="Client-side contract math simulation; click Verify On-Chain for live Soroban execution">
+              Sim · t = {TIME_TICKS[activeIdx]}
+            </span>
+          </div>
 
       <svg
         viewBox={`0 0 ${W} ${H}`}
@@ -325,7 +351,14 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
         {liqIndex !== null && (
           <g transform={`translate(${xOf(liqIndex)}, ${yOf(0)})`}>
             <circle r="4.5" fill="var(--short)" stroke="var(--surface)" strokeWidth="2" />
-            <text x="9" y="-6" fontSize="11" fontWeight="600" fill="var(--short)">
+            <text
+              x={liqIndex >= 8 ? "-9" : "9"}
+              y="-6"
+              textAnchor={liqIndex >= 8 ? "end" : "start"}
+              fontSize="11"
+              fontWeight="600"
+              fill="var(--short)"
+            >
               Liquidated
             </text>
           </g>
@@ -358,6 +391,8 @@ export const WickStressChart: React.FC<WickStressChartProps> = ({
           />
         )}
       </svg>
+        </>
+      )}
 
       {matchingReplay && (
         <div className="kv-list" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: "8px" }}>

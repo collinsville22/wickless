@@ -53,6 +53,7 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
   const [category, setCategory] = useState<FilterTab>("all");
   const [leverage, setLeverage] = useState<number>(3);
   const [activeIdx, setActiveIdx] = useState<number>(0);
+  const [launchingSymbol, setLaunchingSymbol] = useState<string | null>(null);
   const [fetchingCatalog, setFetchingCatalog] = useState<boolean>(false);
   const [scrollMask, setScrollMask] = useState({ up: false, down: false });
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -61,8 +62,13 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const t = window.setTimeout(() => searchRef.current?.focus(), 30);
-    return () => window.clearTimeout(t);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.clearTimeout(t);
+    };
   }, [open]);
 
   const quotesRef = useRef(quotes);
@@ -176,12 +182,19 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
       return;
     }
     const sym = deriveCanonicalTokenSymbol(item.symbol, leverage);
-    const createdId = await onLaunchToken(sym, item.symbol, leverage);
-    if (createdId !== null) {
-      onSelectBucket(createdId);
-      onClose();
+    setLaunchingSymbol(item.symbol);
+    try {
+      const createdId = await onLaunchToken(sym, item.symbol, leverage);
+      if (typeof createdId === "number" && Number.isFinite(createdId)) {
+        onSelectBucket(createdId);
+        onClose();
+      }
+    } finally {
+      setLaunchingSymbol(null);
     }
   };
+  const executeRowRef = useRef(executeRow);
+  executeRowRef.current = executeRow;
 
   useEffect(() => {
     if (!open) return;
@@ -197,9 +210,11 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
         onClose();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
+        if (filteredAssets.length === 0) return;
         setActiveIdx((i) => Math.min(filteredAssets.length - 1, i + 1));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
+        if (filteredAssets.length === 0) return;
         setActiveIdx((i) => Math.max(0, i - 1));
       } else if (e.key === "Enter" && filteredAssets[activeIdx]) {
         const active = document.activeElement;
@@ -209,12 +224,12 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
           Boolean(listRef.current && active && listRef.current.contains(active));
         if (!onSearchOrList) return;
         e.preventDefault();
-        void executeRow(filteredAssets[activeIdx]);
+        void executeRowRef.current(filteredAssets[activeIdx]);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, filteredAssets, activeIdx, leverage, bucketByAssetLev, busy]);
+  }, [open, filteredAssets, activeIdx, onClose]);
 
   if (!open) return null;
 
@@ -357,7 +372,11 @@ export const AssetLibraryModal: React.FC<AssetLibraryModalProps> = ({
                       onClick={() => void executeRow(item)}
                     >
                       <Plus size={12} aria-hidden="true" />
-                      <span>{busy === "Launch Token" ? "Creating…" : `Create ${derivedSym}`}</span>
+                      <span>
+                        {busy === "Launch Token" && launchingSymbol === item.symbol
+                          ? "Creating…"
+                          : `Create ${derivedSym}`}
+                      </span>
                     </button>
                   )}
                 </div>

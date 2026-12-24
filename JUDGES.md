@@ -4,7 +4,7 @@
 
 ## 1. Automated Verification (30 Seconds, Zero `.env` Secrets)
 ```bash
-npm run verify:all
+npm --prefix apps/web install && npm run verify:all
 ```
 This runs:
 - **Full Soroban Rust security & solvency suite (`cargo test`):** 0-stroop conservation, exact `3.0x` coin-margined `XLM3L` math, `80%` exposure cap refusal, oracle divergence/staleness refusal, `-18%` flash-wick survival, 4-outcome range prediction, permissionless bonded event lifecycle, Post-Quantum `ML-DSA-65` vault lock & Ed25519 overwrite refusal, cross-market refund drain protection, dispute-timeout bond recovery, flash-LP depth EMA protection, and admin pause/fee-sweep solvency.
@@ -13,7 +13,7 @@ This runs:
 ## 2. Live Web App Walkthrough (2 Minutes, Zero Wallet Needed)
 Open the live GitHub Pages app: [`https://collinsville22.github.io/wickless/`](https://collinsville22.github.io/wickless/)
 
-1. **Trade Tab — Click `Try Sample Trade` (bottom of right ticket):**
+1. **Trade Tab — Click `1-Click Live Trade` (bottom of right ticket):**
    - Auto-funds a fresh browser Demo Wallet via official Stellar Testnet Friendbot (or connect Freighter via top-right `Connect`).
    - Executes a real live Testnet `deposit_lp_muxed` (`CAP-0084` `W...` muxed address `#42`) + `buy_token` on **`BTC3L`** priced by live Reflector CEX + RedStone feeds.
    - Displays a human-readable receipt + clickable `stellar.expert/explorer/testnet/tx/...` links (also logged in the top-right Activity drawer, shortcut `A`).
@@ -30,4 +30,4 @@ Open the live GitHub Pages app: [`https://collinsville22.github.io/wickless/`](h
 5. **PQ Vault Tab — Protocol 30 NIST `ML-DSA-65` Post-Quantum Security (`CAP-0087`):**
    - Click **`Test Blocked Withdrawal`** to arm a real `1,952 B` NIST FIPS 204 `ML-DSA-65` Vault Lock and watch Stellar Testnet reject an unsigned withdrawal live with `Error(Contract, #15 — VaultLocked)`.
    - Click **`Test Max-Cap Block`** to verify live Soroban 80% exposure-cap enforcement (`Error(Contract, #8)`).
-   - Click **`Enable Vault Lock`** / **`Disable Vault Lock`** to generate a real `3,309 B` `ML-DSA-65` signature in the browser (`@noble/post-quantum`) and verify it natively on-chain via Stellar Protocol 30 `env.crypto().ml_dsa_65_verify` (full crypto & oracle parameters available under **`Protocol Specs`**).
+   - Click **`Enable Vault Lock`** to register a real `1,952 B` NIST FIPS 204 `ML-DSA-65` public key on-chain, then click **`Disable Vault Lock`** (or sell a leveraged token while locked) to generate a real `3,309 B` `ML-DSA-65` signature in the browser (`@noble/post-quantum`) and verify it natively on-chain via Stellar Protocol 30 `env.crypto().ml_dsa_65_verify` (full crypto & oracle parameters available under **`Protocol Specs`**).

@@ -7,9 +7,9 @@ interface SmoothCollapseProps {
 }
 
 /**
- * Benji Taylor Collapse primitive:
+ * Smooth Collapse primitive:
  * CSS Grid 0fr -> 1fr with asymmetric opacity curve, held snapshot while closing,
- * and overflow released to visible once open so focus halos never clip.
+ * and overflow released to visible once open so focus rings never clip.
  */
 export const SmoothCollapse: React.FC<SmoothCollapseProps> = ({
   open,

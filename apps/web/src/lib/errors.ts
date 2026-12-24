@@ -30,7 +30,7 @@ const CONTRACT_ERROR_MAP: Record<number, { headline: string; recovery: string }>
   22: { headline: "Market is not resolved yet.", recovery: "Wait for settlement before claiming." },
   23: { headline: "No winning stake to claim for this wallet.", recovery: "Confirm you are using the wallet that placed the winning bet." },
   24: { headline: "An outcome proposal is already active.", recovery: "Challenge it within the window or finalize after." },
-  25: { headline: "No active outcome proposal.", recovery: "Submit a 50 XLM bonded proposal first." },
+  25: { headline: "No active outcome proposal.", recovery: "Submit a bonded outcome proposal first." },
   26: { headline: "Challenge window is still open.", recovery: "Wait for the countdown to reach 00:00 before finalizing." },
   27: { headline: "Challenge window has already closed.", recovery: "Finalize the unchallenged outcome now." },
   28: { headline: "Market is not currently disputed.", recovery: "Only challenged markets use PQ referee backstop." },
@@ -62,7 +62,7 @@ export function translateSorobanError(err: unknown): TranslatedError {
     return {
       code: null,
       headline: "Insufficient Testnet XLM balance.",
-      recovery: "Lower the order size or reset your Demo Sponsor wallet for a fresh Friendbot drip.",
+      recovery: "Lower the order size or reset your Demo Wallet for a fresh 10k XLM Friendbot balance.",
       raw,
     };
   }
@@ -70,7 +70,7 @@ export function translateSorobanError(err: unknown): TranslatedError {
     return {
       code: null,
       headline: "Testnet account is not funded yet.",
-      recovery: "Fund this Stellar Testnet account via Friendbot, or switch to 1-Click Demo Sponsor.",
+      recovery: "Fund this Stellar Testnet account via Friendbot, or click Try Demo (10k XLM).",
       raw,
     };
   }
@@ -78,7 +78,7 @@ export function translateSorobanError(err: unknown): TranslatedError {
     return {
       code: null,
       headline: "Freighter is on the wrong network.",
-      recovery: "Switch Freighter to Stellar Testnet, or use 1-Click Demo Sponsor.",
+      recovery: "Switch Freighter to Stellar Testnet, or click Try Demo (10k XLM).",
       raw,
     };
   }
@@ -94,7 +94,7 @@ export function translateSorobanError(err: unknown): TranslatedError {
     return {
       code: null,
       headline: "Freighter wallet unavailable.",
-      recovery: "Install Freighter or choose Demo Sponsor for 1-click Testnet testing.",
+      recovery: "Install Freighter or click Try Demo (10k XLM) for instant Testnet testing.",
       raw,
     };
   }

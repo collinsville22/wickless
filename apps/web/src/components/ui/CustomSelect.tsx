@@ -22,7 +22,7 @@ interface CustomSelectProps<T extends string | number> {
 }
 
 /**
- * Benji Taylor Popover Select (Zero OS-native <select> styling):
+ * Popover Select (zero OS-native <select> chrome):
  * ::before surface scales from 0.96 without text wobble, animated @property scroll masks,
  * keyboard ArrowUp/ArrowDown/Enter/Escape navigation, optional inline search & asset icons.
  */
@@ -92,6 +92,7 @@ export function CustomSelect<T extends string | number>({
         setOpen(false);
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
+        if (filtered.length === 0) return;
         setHiIdx((i) => Math.min(filtered.length - 1, i + 1));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();

@@ -164,7 +164,12 @@ export const Header: React.FC<HeaderProps> = ({
     return count;
   }, [predictions, userPredictionPositions]);
 
-  const btcQuote = quotes.BTC;
+  const liveFeedCount = useMemo(
+    () => HEALTH_FEEDS.filter((sym) => Boolean(quotes[sym])).length,
+    [quotes]
+  );
+  const walletConnecting =
+    busy === "Demo Sponsor" || busy === "Connect Freighter" || busy === "Reset Demo";
 
   return (
     <header className="header">
@@ -210,14 +215,23 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <span
                 className={`status-dot ${
-                  status === "loading" ? "loading" : btcQuote ? "live" : "warn"
+                  status === "loading"
+                    ? "loading"
+                    : status === "ready" && liveFeedCount === HEALTH_FEEDS.length
+                    ? "live"
+                    : liveFeedCount > 0
+                    ? "warn"
+                    : "warn"
                 }`}
                 aria-hidden="true"
               />
               {status === "loading" ? (
                 <span>Syncing…</span>
-              ) : btcQuote ? (
-                <span>Testnet · Live</span>
+              ) : status === "ready" && liveFeedCount > 0 ? (
+                <span>
+                  <span className="oracle-chip__prefix">Testnet · </span>
+                  {liveFeedCount === HEALTH_FEEDS.length ? "Live" : `${liveFeedCount}/${HEALTH_FEEDS.length} Feeds`}
+                </span>
               ) : (
                 <span>Offline</span>
               )}
@@ -258,7 +272,7 @@ export const Header: React.FC<HeaderProps> = ({
                           </div>
                         </div>
                         <div style={{ textAlign: "right" }} className="mono">
-                          <div style={{ fontWeight: 540 }}>
+                          <div style={{ fontWeight: 500 }}>
                             {q ? formatSmartUsdE7(q.median_price_e7) : "—"}
                           </div>
                           <div style={{ color: "var(--ink-muted)", fontSize: "11px" }}>
@@ -299,7 +313,9 @@ export const Header: React.FC<HeaderProps> = ({
               }}
             >
               <Wallet size={13} aria-hidden="true" />
-              {wallet ? (
+              {walletConnecting ? (
+                <span>Connecting…</span>
+              ) : wallet ? (
                 <span className="mono">
                   {walletXlm !== null ? `${formatXlm(walletXlm, 0)} XLM` : middleTruncate(wallet.publicKey, 4, 4)}
                 </span>
@@ -427,6 +443,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <button
                         type="button"
                         className="btn btn-sm btn-ghost interactive"
+                        disabled={Boolean(busy)}
                         onClick={() => {
                           setWalletMenuOpen(false);
                           onDisconnect();

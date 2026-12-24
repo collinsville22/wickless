@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Activity } from "lucide-react";
+import { getAssetMeta } from "../../lib/assets";
 import { formatSmartUsdNumber } from "../../lib/format";
 import { PoolConfig, PricePoint, readReflectorHistory } from "../../lib/stellar";
 import { SlidingSegmented } from "../ui/SlidingSegmented";
@@ -77,7 +78,7 @@ function formatTickTime(tsSec: number): string {
 }
 
 /**
- * Polymarket / Kalshi-grade Live Oracle Price Chart for Individual Prediction Markets:
+ * Live Oracle Price Chart for Individual Prediction Markets:
  * Plots real on-chain Reflector SEP-40 history with horizontal dashed Strike / Range Threshold
  * lines overlaid directly on the SVG so traders see live price vs settlement target at a glance.
  */
@@ -99,6 +100,14 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
   });
 
   const prevAssetRef = useRef<string>(asset);
+  const oracleId = useMemo(() => {
+    if (!poolConfig) return null;
+    return getAssetMeta(asset).source === "fx"
+      ? poolConfig.oracles.reflector_fx
+      : poolConfig.oracles.reflector_cex;
+  }, [asset, poolConfig]);
+  const poolConfigRef = useRef(poolConfig);
+  poolConfigRef.current = poolConfig;
 
   useEffect(() => {
     let cancelled = false;
@@ -109,7 +118,7 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
     setLoading(true);
     setScrubPos((p) => ({ ...p, visible: false }));
     onScrubChange?.(null);
-    void readReflectorHistory(asset, tf, poolConfig)
+    void readReflectorHistory(asset, tf, poolConfigRef.current)
       .then((pts) => {
         if (!cancelled) setPoints(pts);
       })
@@ -122,7 +131,7 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [asset, tf, poolConfig]);
+  }, [asset, tf, oracleId]);
 
   const thresholdsUsd = useMemo(
     () => thresholdsE7.map((t) => Number(t) / 1e7).filter((v) => Number.isFinite(v) && v > 0),
@@ -131,7 +140,7 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
 
   const W = 620;
   const H = 228;
-  const PAD = { top: 18, right: 16, bottom: 26, left: 66 };
+  const PAD = { top: 18, right: 20, bottom: 26, left: 72 };
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
 
@@ -288,71 +297,29 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
             );
           })}
 
-          {/* Horizontal Dashed Strike / Range Threshold Lines (dynamic badge width + anti-collision) */}
-          {(() => {
-            const placed = thresholdsUsd
-              .map((th, idx) => ({
-                idx,
-                th,
-                lineY: yOf(th),
-                label:
-                  thresholdsUsd.length === 1
-                    ? `Strike ${formatSmartUsdNumber(th, true)}`
-                    : formatSmartUsdNumber(th, true),
-              }))
-              .sort((a, b) => a.lineY - b.lineY);
-            const badgeYs: number[] = [];
-            for (let i = 0; i < placed.length; i++) {
-              const rawY = Math.max(PAD.top + 8, Math.min(PAD.top + plotH - 10, placed[i].lineY));
-              const prevY = i > 0 ? badgeYs[i - 1] : -999;
-              badgeYs.push(Math.max(rawY, prevY + 20));
-            }
-            return placed.map((item, i) => {
-              const badgeW = Math.max(76, Math.min(156, Math.round(item.label.length * 6.5 + 16)));
-              const badgeY = Math.min(PAD.top + plotH - 10, badgeYs[i]);
-              return (
-                <g key={item.idx}>
-                  <line
-                    x1={PAD.left}
-                    y1={item.lineY}
-                    x2={W - PAD.right}
-                    y2={item.lineY}
-                    stroke="var(--ink)"
-                    strokeWidth={1.2}
-                    strokeDasharray="4 4"
-                    opacity={0.55}
-                  />
-                  <rect
-                    x={W - PAD.right - badgeW}
-                    y={badgeY - 10}
-                    width={badgeW}
-                    height="18"
-                    rx="4"
-                    fill="var(--surface)"
-                    stroke="var(--border-default)"
-                  />
-                  <text
-                    x={W - PAD.right - badgeW / 2}
-                    y={badgeY + 2.5}
-                    textAnchor="middle"
-                    fontSize="10"
-                    fontWeight="600"
-                    fill="var(--ink)"
-                    className="mono"
-                  >
-                    {item.label}
-                  </text>
-                </g>
-              );
-            });
-          })()}
+          {/* Horizontal Dashed Strike / Range Threshold Lines */}
+          {thresholdsUsd.map((th, idx) => (
+            <line
+              key={`line-${idx}`}
+              x1={PAD.left}
+              y1={yOf(th)}
+              x2={W - PAD.right}
+              y2={yOf(th)}
+              stroke="var(--ink)"
+              strokeWidth={1.2}
+              strokeDasharray="4 4"
+              opacity={0.55}
+            />
+          ))}
 
-          {xTickIdxs.map((idx) => (
+          {xTickIdxs.map((idx, tickPos) => (
             <text
               key={idx}
               x={xOf(idx)}
               y={H - 5}
-              textAnchor="middle"
+              textAnchor={
+                tickPos === 0 ? "start" : tickPos === xTickIdxs.length - 1 ? "end" : "middle"
+              }
               fontSize="11"
               fill="var(--ink-muted)"
               className="mono"
@@ -380,7 +347,67 @@ export const StrikePriceChart: React.FC<StrikePriceChartProps> = ({
             r="4"
             fill={strokeColor}
             className="live-pulse"
+            style={{ transition: "cy 520ms var(--ease-travel)" }}
           />
+
+          {/* Threshold badges rendered after curve (left-aligned, 2-pass collision relaxation) */}
+          {(() => {
+            const minYPos = PAD.top + 10;
+            const maxYPos = PAD.top + plotH - 10;
+            const placed = thresholdsUsd
+              .map((th, idx) => ({
+                idx,
+                lineY: yOf(th),
+                label:
+                  thresholdsUsd.length === 1
+                    ? `Strike ${formatSmartUsdNumber(th, true)}`
+                    : formatSmartUsdNumber(th, true),
+              }))
+              .sort((a, b) => a.lineY - b.lineY);
+            const badgeYs: number[] = [];
+            for (let i = 0; i < placed.length; i++) {
+              const rawY = Math.max(minYPos, Math.min(maxYPos, placed[i].lineY));
+              const prevY = i > 0 ? badgeYs[i - 1] : -999;
+              badgeYs.push(Math.max(rawY, prevY + 20));
+            }
+            if (badgeYs.length > 0 && badgeYs[badgeYs.length - 1] > maxYPos) {
+              badgeYs[badgeYs.length - 1] = maxYPos;
+              for (let i = badgeYs.length - 2; i >= 0; i--) {
+                if (badgeYs[i] > badgeYs[i + 1] - 20) {
+                  badgeYs[i] = Math.max(minYPos, badgeYs[i + 1] - 20);
+                }
+              }
+            }
+            return placed.map((item, i) => {
+              const badgeW = Math.max(72, Math.min(156, Math.round(item.label.length * 6.5 + 16)));
+              const badgeY = badgeYs[i];
+              const badgeX = PAD.left + 6;
+              return (
+                <g key={`badge-${item.idx}`}>
+                  <rect
+                    x={badgeX}
+                    y={badgeY - 10}
+                    width={badgeW}
+                    height="18"
+                    rx="4"
+                    fill="var(--surface)"
+                    stroke="var(--border-default)"
+                  />
+                  <text
+                    x={badgeX + badgeW / 2}
+                    y={badgeY + 2.5}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="600"
+                    fill="var(--ink)"
+                    className="mono"
+                  >
+                    {item.label}
+                  </text>
+                </g>
+              );
+            });
+          })()}
 
           <g className="chart-scrub-layer" style={{ opacity: scrubPos.visible ? 1 : 0 }}>
             <line
