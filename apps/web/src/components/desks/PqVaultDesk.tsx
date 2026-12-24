@@ -1,11 +1,19 @@
 import React, { useMemo } from "react";
-import { KeyRound, Lock, ShieldAlert, ShieldCheck, Unlock } from "lucide-react";
-import { formatXlm } from "../../lib/format";
-import { getOrCreatePqKeypair, PoolConfig, PqVaultLock } from "../../lib/stellar";
+import { AlertTriangle, ExternalLink, KeyRound, Lock, ShieldAlert, ShieldCheck, Unlock } from "lucide-react";
+import { formatCountdown, formatXlm, middleTruncate } from "../../lib/format";
+import {
+  bytesEqual,
+  EXPLORER_CONTRACT_BASE,
+  PoolConfig,
+  PoolState,
+  PqVaultLock,
+  readExistingPqPublicKey,
+} from "../../lib/stellar";
 
 interface PqVaultDeskProps {
   loading: boolean;
   pqLock: PqVaultLock | null;
+  poolState: PoolState | null;
   poolConfig: PoolConfig | null;
   nowSec: number;
   busy: string | null;
@@ -15,9 +23,19 @@ interface PqVaultDeskProps {
   onTestCapRefusal: () => void;
 }
 
+function hexFingerprint(bytes: Uint8Array | null | undefined): string {
+  if (!bytes || bytes.length === 0) return "Not generated yet";
+  return (
+    Array.from(bytes.slice(0, 8))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("") + "…"
+  );
+}
+
 export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
   loading,
   pqLock,
+  poolState,
   poolConfig,
   nowSec,
   busy,
@@ -26,19 +44,23 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
   onTestUnsignedRefusal,
   onTestCapRefusal,
 }) => {
-  const localPqFingerprint = useMemo(() => {
-    try {
-      const kp = getOrCreatePqKeypair();
-      return Array.from(kp.publicKey.slice(0, 8))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-    } catch {
-      return "—";
-    }
-  }, []);
+  // Read-only check (no side-effect mutation during render!)
+  const localPqPk = useMemo(() => readExistingPqPublicKey(), [pqLock]);
+  const localFingerprint = hexFingerprint(localPqPk);
+  const onChainFingerprint = pqLock?.pq_pk ? hexFingerprint(pqLock.pq_pk) : "None registered";
+  const keyMatchesOnChain =
+    !pqLock?.locked || (localPqPk !== null && bytesEqual(pqLock.pq_pk, localPqPk));
 
   const isLocked = Boolean(pqLock?.locked);
-  const anomalyActive = poolConfig ? Number(poolConfig.anomaly_until) > nowSec : false;
+  const anomalyRemaining = poolConfig ? Number(poolConfig.anomaly_until) - nowSec : 0;
+  const anomalyActive = anomalyRemaining > 0;
+
+  // Live 10-minute anomaly drawdown % (contracts/wickless-pool/src/lib.rs:108)
+  const drawdownPct = useMemo(() => {
+    if (!poolState || poolState.peak_lp_xlm_10m <= 0n) return 0;
+    if (poolState.lp_xlm >= poolState.peak_lp_xlm_10m) return 0;
+    return Number(((poolState.peak_lp_xlm_10m - poolState.lp_xlm) * 10_000n) / poolState.peak_lp_xlm_10m) / 100;
+  }, [poolState]);
 
   if (loading && !poolConfig) {
     return (
@@ -61,7 +83,6 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
         <section className="panel" aria-label="Post-Quantum ML-DSA-65 Vault Lock status">
           <div className="verdict-head" style={{ marginBottom: "18px" }}>
             <div style={{ display: "flex", gap: "14px", alignItems: "flex-start" }}>
-              {/* Crisp Geometric SVG Vault Lock Emblem */}
               <svg
                 width="44"
                 height="44"
@@ -109,6 +130,18 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
             </div>
           </div>
 
+          {!keyMatchesOnChain && (
+            <div className="receipt-toast refusal" style={{ marginBottom: "14px" }}>
+              <div className="receipt-title">
+                <AlertTriangle size={14} className="text-warn" aria-hidden="true" />
+                <span>Browser PQ key differs from on-chain vault key</span>
+              </div>
+              <div className="receipt-detail">
+                This wallet&apos;s on-chain lock (<span className="mono">{onChainFingerprint}</span>) does not match your current browser key (<span className="mono">{localFingerprint}</span>). Unlocking requires the original browser key or re-arming with the current key.
+              </div>
+            </div>
+          )}
+
           <div className="ledger-grid">
             <div>
               <div className="ledger-cell-label">Public Key / Signature</div>
@@ -119,13 +152,15 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
               <div className="ledger-cell-val mono tnum">{pqLock ? pqLock.nonce.toString() : "0"}</div>
             </div>
             <div>
-              <div className="ledger-cell-label">Browser Key ID</div>
-              <div className="ledger-cell-val mono">{localPqFingerprint}…</div>
+              <div className="ledger-cell-label">On-Chain Key ID</div>
+              <div className="ledger-cell-val mono" style={{ fontSize: "13px" }}>
+                {onChainFingerprint}
+              </div>
             </div>
             <div>
-              <div className="ledger-cell-label">Domain Context</div>
-              <div className="ledger-cell-val mono" style={{ fontSize: "12.5px" }}>
-                WICKLESS-V1-PQ-VAULT
+              <div className="ledger-cell-label">Browser Key Sync</div>
+              <div className={`ledger-cell-val ${isLocked && keyMatchesOnChain ? "text-long" : ""}`} style={{ fontSize: "13px" }}>
+                {isLocked ? (keyMatchesOnChain ? "Matched ✓" : "Mismatch") : localPqPk ? "Ready locally" : "Generates on Arm"}
               </div>
             </div>
           </div>
@@ -168,8 +203,8 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
           </div>
         </section>
 
-        {/* Live get_config() Protocol Guardrails Table */}
-        <section className="panel" aria-label="Live contract configuration parameters">
+        {/* Live get_config() Protocol Guardrails & Verifiable Oracle Contracts */}
+        <section className="panel" aria-label="Live contract configuration and oracle contracts">
           <div className="row-between" style={{ marginBottom: "10px" }}>
             <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 700 }}>
               Live Protocol Guardrails (<span className="mono">get_config</span>)
@@ -178,21 +213,23 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
               {poolConfig?.paused
                 ? "Paused"
                 : anomalyActive
-                ? "Anomaly Cooldown"
+                ? `Cooldown (${formatCountdown(anomalyRemaining)})`
                 : "All Guardrails Nominal"}
             </span>
           </div>
           <div className="kv-list">
             <div className="kv-row">
-              <span className="kv-label">Live Multi-Oracle Mode</span>
-              <span className="kv-val">
-                {poolConfig ? (poolConfig.oracles.use_live_oracles ? "Enabled (Reflector + RedStone)" : "Test Mode") : "—"}
+              <span className="kv-label">10m Anomaly Circuit-Breaker Drawdown</span>
+              <span className={`kv-val tnum ${drawdownPct >= 5 ? "text-warn" : "text-long"}`}>
+                {drawdownPct.toFixed(2)}% / 8.00% pause trigger
               </span>
             </div>
             <div className="kv-row">
               <span className="kv-label">Max Oracle Divergence Spread</span>
               <span className="kv-val tnum">
-                {poolConfig ? `${(Number(poolConfig.max_spread_bps) / 100).toFixed(2)}% (${poolConfig.max_spread_bps.toString()} bps)` : "—"}
+                {poolConfig
+                  ? `${(Number(poolConfig.max_spread_bps) / 100).toFixed(2)}% (${poolConfig.max_spread_bps.toString()} bps)`
+                  : "—"}
               </span>
             </div>
             <div className="kv-row">
@@ -221,6 +258,61 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
                 {poolConfig ? `${poolConfig.pq_referees.length} keys (2-of-3 quorum)` : "—"}
               </span>
             </div>
+            {poolConfig && (
+              <>
+                <div className="kv-row">
+                  <span className="kv-label">Reflector CEX Oracle</span>
+                  <a
+                    href={`${EXPLORER_CONTRACT_BASE}${poolConfig.oracles.reflector_cex}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="link-inline mono"
+                    style={{ fontSize: "12px" }}
+                  >
+                    {middleTruncate(poolConfig.oracles.reflector_cex, 7, 6)}
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Reflector FX &amp; Gold Oracle</span>
+                  <a
+                    href={`${EXPLORER_CONTRACT_BASE}${poolConfig.oracles.reflector_fx}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="link-inline mono"
+                    style={{ fontSize: "12px" }}
+                  >
+                    {middleTruncate(poolConfig.oracles.reflector_fx, 7, 6)}
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">RedStone BTC / ETH Feeds</span>
+                  <span className="row-inline">
+                    <a
+                      href={`${EXPLORER_CONTRACT_BASE}${poolConfig.oracles.redstone_btc}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="link-inline mono"
+                      style={{ fontSize: "12px" }}
+                    >
+                      BTC
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                    <a
+                      href={`${EXPLORER_CONTRACT_BASE}${poolConfig.oracles.redstone_eth}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="link-inline mono"
+                      style={{ fontSize: "12px" }}
+                    >
+                      ETH
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </section>
       </div>
@@ -259,7 +351,7 @@ export const PqVaultDesk: React.FC<PqVaultDeskProps> = ({
             <button
               type="button"
               className="btn btn-lg btn-pq interactive"
-              disabled={Boolean(busy)}
+              disabled={Boolean(busy) || !keyMatchesOnChain}
               onClick={onUnlockPqVault}
             >
               <Unlock size={16} aria-hidden="true" />

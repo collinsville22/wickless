@@ -9,6 +9,7 @@ export interface ReceiptNotice {
   title: string;
   detail: string;
   txHash?: string;
+  txHashes?: string[];
   rawError?: string;
 }
 
@@ -20,9 +21,15 @@ interface ReceiptToastProps {
 export const ReceiptToast: React.FC<ReceiptToastProps> = ({ receipt, onDismiss }) => {
   if (!receipt) return null;
 
+  const hashes = receipt.txHashes?.length
+    ? receipt.txHashes
+    : receipt.txHash
+    ? [receipt.txHash]
+    : [];
+
   return (
     <div
-      className={`receipt-toast ${receipt.tone}`}
+      className={`receipt-toast ${receipt.tone} tray-enter`}
       role={receipt.tone === "err" ? "alert" : "status"}
       aria-live={receipt.tone === "err" ? "assertive" : "polite"}
     >
@@ -48,19 +55,21 @@ export const ReceiptToast: React.FC<ReceiptToastProps> = ({ receipt, onDismiss }
         </button>
       </div>
 
-      {(receipt.txHash || receipt.rawError) && (
+      {hashes.length > 0 && (
         <div className="receipt-meta">
-          {receipt.txHash && (
+          {hashes.map((hash, idx) => (
             <a
-              href={`${EXPLORER_TX_BASE}${receipt.txHash}`}
+              key={hash}
+              href={`${EXPLORER_TX_BASE}${hash}`}
               target="_blank"
               rel="noreferrer"
               className="link-inline mono"
             >
-              View on Stellar Expert ({receipt.txHash.slice(0, 10)}…)
+              {hashes.length > 1 ? `Tx #${idx + 1} on Stellar Expert` : "View on Stellar Expert"} (
+              {hash.slice(0, 10)}…)
               <ExternalLink size={12} aria-hidden="true" />
             </a>
-          )}
+          ))}
         </div>
       )}
 

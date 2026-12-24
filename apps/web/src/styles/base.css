@@ -126,9 +126,14 @@ a {
   transform: scale(0.97);
 }
 
-:where(button, a, input, select, summary):focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+:where(button, a, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring);
+}
+
+input:focus-visible,
+select:focus-visible {
+  outline: none;
 }
 
 @keyframes spin {

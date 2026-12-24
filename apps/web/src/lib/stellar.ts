@@ -1,14 +1,18 @@
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as Freighter from "@stellar/freighter-api";
 import * as StellarSdk from "@stellar/stellar-sdk";
+import { getAssetMeta } from "./assets";
 
-export { formatUsdE7, formatXlm, xlmToStroops } from "./format";
+export { formatSmartUsdE7, formatUsdE7, formatXlm, xlmToStroops } from "./format";
 
 export const TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
 export const TESTNET_HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 export const EXPLORER_TX_BASE = "https://stellar.expert/explorer/testnet/tx/";
 export const EXPLORER_CONTRACT_BASE = "https://stellar.expert/explorer/testnet/contract/";
+
+export const REFLECTOR_CEX_ID = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+export const REFLECTOR_FX_ID = "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W";
 
 export const rpcServer = new StellarSdk.rpc.Server(TESTNET_RPC_URL);
 
@@ -17,6 +21,12 @@ export interface OracleQuote {
   spread_bps: bigint;
   sources_used: number;
   latest_ts: bigint;
+}
+
+export interface PricePoint {
+  priceUsd: number;
+  priceE7: bigint;
+  timestamp: number;
 }
 
 export interface OracleEndpoints {
@@ -95,6 +105,12 @@ export interface PredictionMarket {
   disputed: boolean;
   challenger?: string;
   challenger_bond?: bigint;
+}
+
+export interface UserPredictionPosition {
+  stakesByOutcome: bigint[];
+  totalStake: bigint;
+  claimed: boolean;
 }
 
 export interface PqVaultLock {
@@ -216,6 +232,18 @@ export async function connectFreighterWallet(): Promise<WalletSession> {
   if (access.error || !access.address) {
     throw new Error(access.error || "Freighter access was declined.");
   }
+  try {
+    const net = await Freighter.getNetwork();
+    if (net.network && net.network.toUpperCase() !== "TESTNET") {
+      throw new Error(
+        `Freighter is set to ${net.network}. Switch Freighter to Stellar Testnet or use 1-Click Demo Sponsor.`
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("Freighter is set to")) {
+      throw err;
+    }
+  }
   return { mode: "freighter", publicKey: access.address };
 }
 
@@ -232,6 +260,17 @@ export async function readAccountXlmBalance(publicKey: string): Promise<bigint |
     const whole = BigInt(wholeStr || "0");
     const frac = BigInt(fracStr.padEnd(7, "0").slice(0, 7));
     return whole * 10_000_000n + frac;
+  } catch {
+    return null;
+  }
+}
+
+export function readExistingPqPublicKey(): Uint8Array | null {
+  try {
+    const saved = localStorage.getItem(PQ_STORAGE_KEY);
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as { pk: string };
+    return Uint8Array.from(Buffer.from(parsed.pk, "hex"));
   } catch {
     return null;
   }
@@ -259,6 +298,14 @@ export function getOrCreatePqKeypair(): { publicKey: Uint8Array; secretKey: Uint
     })
   );
   return kp;
+}
+
+export function bytesEqual(a: Uint8Array | null | undefined, b: Uint8Array | null | undefined): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 export function signPqVaultAction(
@@ -313,6 +360,218 @@ export async function readContract<T>(
     throw new Error(`No return value from ${method}`);
   }
   return StellarSdk.scValToNative(sim.result.retval) as T;
+}
+
+// --- Direct Reflector SEP-40 Readers (Live On-Chain Prices & Historical Ticks) ---
+export function scSep40Other(sym: string): StellarSdk.xdr.ScVal {
+  return StellarSdk.xdr.ScVal.scvVec([
+    StellarSdk.nativeToScVal("Other", { type: "symbol" }),
+    StellarSdk.nativeToScVal(sym, { type: "symbol" }),
+  ]);
+}
+
+function reflectorContractFor(asset: string, config?: PoolConfig | null): string {
+  const meta = getAssetMeta(asset);
+  if (meta.source === "fx") {
+    return config?.oracles.reflector_fx || REFLECTOR_FX_ID;
+  }
+  return config?.oracles.reflector_cex || REFLECTOR_CEX_ID;
+}
+
+export async function readReflectorLastPrice(
+  asset: string,
+  config?: PoolConfig | null
+): Promise<OracleQuote | null> {
+  try {
+    const oracleId = reflectorContractFor(asset, config);
+    const raw = await readContract<{ price: bigint; timestamp: bigint } | null>(
+      oracleId,
+      "lastprice",
+      [scSep40Other(asset)]
+    );
+    if (!raw || raw.price <= 0n) return null;
+    // Reflector decimals = 14; normalize to 1e7 USD scale
+    const priceE7 = raw.price / 10_000_000n;
+    return {
+      median_price_e7: priceE7,
+      spread_bps: 0n,
+      sources_used: 1,
+      latest_ts: raw.timestamp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const historyCache = new Map<string, { fetchedAt: number; points: PricePoint[] }>();
+
+/**
+ * Fetch real live on-chain historical price ticks directly from Reflector SEP-40 on Stellar Testnet.
+ * - "2H": 1 RPC call `prices(asset, 20)` -> 21 ticks at 5m resolution (1h 40m). NOTE: records <= 20!
+ * - "6H": 12 parallel `price(asset, ts)` calls spaced 30m apart.
+ * - "24H": 16 parallel `price(asset, ts)` calls spaced 90m apart.
+ */
+export async function readReflectorHistory(
+  asset: string,
+  timeframe: "2H" | "6H" | "24H",
+  config?: PoolConfig | null
+): Promise<PricePoint[]> {
+  const cacheKey = `${asset.toUpperCase()}:${timeframe}`;
+  const cached = historyCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < 60_000) {
+    return cached.points;
+  }
+
+  const oracleId = reflectorContractFor(asset, config);
+  const assetSc = scSep40Other(asset.toUpperCase());
+  let points: PricePoint[] = [];
+
+  if (timeframe === "2H") {
+    const raw = await readContract<Array<{ price: bigint; timestamp: bigint }> | null>(
+      oracleId,
+      "prices",
+      [assetSc, scU32(20)]
+    ).catch(() => null);
+
+    if (Array.isArray(raw) && raw.length > 0) {
+      points = raw
+        .filter((p) => p && p.price > 0n)
+        .map((p) => ({
+          priceE7: p.price / 10_000_000n,
+          priceUsd: Number(p.price) / 1e14,
+          timestamp: Number(p.timestamp),
+        }))
+        .reverse();
+    }
+  } else {
+    const latest = await readContract<{ price: bigint; timestamp: bigint } | null>(
+      oracleId,
+      "lastprice",
+      [assetSc]
+    ).catch(() => null);
+    if (latest && latest.price > 0n) {
+      const latestTs = Number(latest.timestamp);
+      const count = timeframe === "6H" ? 12 : 16;
+      const stepSec = timeframe === "6H" ? 1800 : 5400;
+      const timestamps = Array.from({ length: count }, (_, idx) => latestTs - (count - 1 - idx) * stepSec);
+      const samples = await Promise.all(
+        timestamps.map((ts) =>
+          readContract<{ price: bigint; timestamp: bigint } | null>(oracleId, "price", [
+            assetSc,
+            scU64(BigInt(ts)),
+          ]).catch(() => null)
+        )
+      );
+      const seenTs = new Set<number>();
+      points = samples
+        .filter((p): p is { price: bigint; timestamp: bigint } => Boolean(p && p.price > 0n))
+        .filter((p) => {
+          const t = Number(p.timestamp);
+          if (seenTs.has(t)) return false;
+          seenTs.add(t);
+          return true;
+        })
+        .map((p) => ({
+          priceE7: p.price / 10_000_000n,
+          priceUsd: Number(p.price) / 1e14,
+          timestamp: Number(p.timestamp),
+        }))
+        .sort((a, b) => a.timestamp - b.timestamp);
+    }
+  }
+
+  if (points.length > 0) {
+    historyCache.set(cacheKey, { fetchedAt: Date.now(), points });
+  }
+  return points;
+}
+
+/**
+ * Read exact user prediction stakes and claimed flags directly from Soroban persistent
+ * contract storage (`DataKey::PredictionBet` & `DataKey::PredictionClaimed`) in batched RPC calls.
+ */
+export async function readUserPredictionPositions(
+  contractId: string,
+  walletPub: string,
+  predictions: PredictionMarket[]
+): Promise<Record<number, UserPredictionPosition>> {
+  const result: Record<number, UserPredictionPosition> = {};
+  if (predictions.length === 0) return result;
+
+  const contractAddr = StellarSdk.Address.fromString(contractId).toScAddress();
+  const userSc = scAddr(walletPub);
+
+  interface KeyMeta {
+    marketId: number;
+    kind: "bet" | "claimed";
+    outcome?: number;
+    key: StellarSdk.xdr.LedgerKey;
+  }
+
+  const allMetas: KeyMeta[] = [];
+  for (const m of predictions) {
+    const id = Number(m.id);
+    const count = Number(m.outcome_count);
+    result[id] = {
+      stakesByOutcome: Array.from({ length: count }, () => 0n),
+      totalStake: 0n,
+      claimed: false,
+    };
+
+    const claimedKey = StellarSdk.xdr.LedgerKey.contractData(
+      new StellarSdk.xdr.LedgerKeyContractData({
+        contract: contractAddr,
+        key: StellarSdk.xdr.ScVal.scvVec([scSym("PredictionClaimed"), scU32(id), userSc]),
+        durability: StellarSdk.xdr.ContractDataDurability.persistent(),
+      })
+    );
+    allMetas.push({ marketId: id, kind: "claimed", key: claimedKey });
+
+    for (let o = 0; o < count; o++) {
+      const betKey = StellarSdk.xdr.LedgerKey.contractData(
+        new StellarSdk.xdr.LedgerKeyContractData({
+          contract: contractAddr,
+          key: StellarSdk.xdr.ScVal.scvVec([scSym("PredictionBet"), scU32(id), userSc, scU32(o)]),
+          durability: StellarSdk.xdr.ContractDataDurability.persistent(),
+        })
+      );
+      allMetas.push({ marketId: id, kind: "bet", outcome: o, key: betKey });
+    }
+  }
+
+  try {
+    // Batch in chunks of 100 ledger keys (Soroban RPC limit)
+    for (let i = 0; i < allMetas.length; i += 100) {
+      const chunk = allMetas.slice(i, i + 100);
+      const resp = await rpcServer.getLedgerEntries(...chunk.map((c) => c.key));
+      for (const entry of resp.entries ?? []) {
+        const data = entry.val.contractData();
+        const keyNative = StellarSdk.scValToNative(data.key()) as unknown[];
+        const valNative = StellarSdk.scValToNative(data.val());
+        if (!Array.isArray(keyNative) || keyNative.length < 3) continue;
+        const tag = String(keyNative[0]);
+        const marketId = Number(keyNative[1]);
+        const pos = result[marketId];
+        if (!pos) continue;
+        if (tag === "PredictionClaimed") {
+          pos.claimed = Boolean(valNative);
+        } else if (tag === "PredictionBet" && keyNative.length >= 4) {
+          const outcome = Number(keyNative[3]);
+          const amt = BigInt(valNative as bigint | number | string);
+          if (outcome >= 0 && outcome < pos.stakesByOutcome.length) {
+            pos.stakesByOutcome[outcome] = amt;
+          }
+        }
+      }
+    }
+    for (const pos of Object.values(result)) {
+      pos.totalStake = pos.stakesByOutcome.reduce((acc, v) => acc + v, 0n);
+    }
+  } catch {
+    // Gracefully return empty positions if RPC ledger lookup fails
+  }
+
+  return result;
 }
 
 export async function invokeContract(

@@ -1,19 +1,34 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Lock, Plus, RefreshCw, X } from "lucide-react";
-import { WickStressChart } from "../charts/WickStressChart";
-import { formatUsdE7, formatXlm } from "../../lib/format";
+import { ArrowDownRight, ArrowUpRight, Library, Lock, RefreshCw, Zap } from "lucide-react";
+import { LivePriceChart } from "../charts/LivePriceChart";
+import { KeyedStressReplay, WickStressChart } from "../charts/WickStressChart";
+import { AssetBadge } from "../common/AssetBadge";
+import { formatRelativeAge, formatSmartUsdE7, formatXlm } from "../../lib/format";
+import {
+  BPS_DENOM,
+  clampWickPrice,
+  computeBucketPnlDelta,
+  computeExecFeeBps,
+  computeMaxBuyOrderXlm,
+  computeMintShares,
+  computeRedeemAssets,
+  computeShareNavXlm,
+  GAS_BUFFER_STROOPS,
+} from "../../lib/math";
 import {
   LeverageBucket,
   OracleQuote,
   PoolConfig,
   PoolState,
   PqVaultLock,
-  StressReplayResult,
 } from "../../lib/stellar";
-import { parsePositiveDecimal, validateTokenSymbol } from "../../lib/validators";
+import { parsePositiveDecimal } from "../../lib/validators";
 
 interface TradeDeskProps {
   loading: boolean;
+  selectedBucketId: number;
+  onSelectBucket: (bucketId: number) => void;
+  onOpenLibrary: () => void;
   buckets: LeverageBucket[];
   quotes: Record<string, OracleQuote>;
   poolState: PoolState | null;
@@ -21,19 +36,20 @@ interface TradeDeskProps {
   userBucketShares: Record<number, bigint>;
   userXlmBalance: bigint | null;
   pqLock: PqVaultLock | null;
-  stressResult: StressReplayResult | null;
+  nowSec: number;
+  stressReplay: KeyedStressReplay | null;
   busy: string | null;
   onBuyToken: (bucketId: number, amountXlm: number) => void;
   onSellToken: (bucketId: number, shares: bigint) => void;
   onSyncToken: (bucketId: number) => void;
-  onLaunchToken: (symbol: string, asset: string, leverage: number) => Promise<boolean>;
   onRunStress: (asset: string, crashBps: number) => void;
 }
 
-const GAS_BUFFER_STROOPS = 20_000_000n; // 2 XLM reserved for Testnet fees/base reserve
-
 export const TradeDesk: React.FC<TradeDeskProps> = ({
   loading,
+  selectedBucketId,
+  onSelectBucket,
+  onOpenLibrary,
   buckets,
   quotes,
   poolState,
@@ -41,53 +57,86 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
   userBucketShares,
   userXlmBalance,
   pqLock,
-  stressResult,
+  nowSec,
+  stressReplay,
   busy,
   onBuyToken,
   onSellToken,
   onSyncToken,
-  onLaunchToken,
   onRunStress,
 }) => {
-  const [selectedId, setSelectedId] = useState<number>(0);
+  const [chartMode, setChartMode] = useState<"live" | "wick">("live");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amountInput, setAmountInput] = useState<string>("50");
   const [amountTouched, setAmountTouched] = useState<boolean>(false);
 
-  // Launch drawer state
-  const [showLaunch, setShowLaunch] = useState<boolean>(false);
-  const [launchSym, setLaunchSym] = useState<string>("ETH3L");
-  const [launchSymTouched, setLaunchSymTouched] = useState<boolean>(false);
-  const [launchAsset, setLaunchAsset] = useState<string>("ETH");
-  const [launchLev, setLaunchLev] = useState<number>(3);
-
   useEffect(() => {
-    if (buckets.length > 0 && !buckets.some((b) => Number(b.id) === selectedId)) {
-      setSelectedId(Number(buckets[0].id));
+    if (buckets.length > 0 && !buckets.some((b) => Number(b.id) === selectedBucketId)) {
+      onSelectBucket(Number(buckets[0].id));
     }
-  }, [buckets, selectedId]);
+  }, [buckets, selectedBucketId, onSelectBucket]);
 
   const activeBucket = useMemo(
-    () => buckets.find((b) => Number(b.id) === selectedId) ?? buckets[0] ?? null,
-    [buckets, selectedId]
+    () => buckets.find((b) => Number(b.id) === selectedBucketId) ?? buckets[0] ?? null,
+    [buckets, selectedBucketId]
   );
 
   const activeQuote = activeBucket ? quotes[activeBucket.asset] : undefined;
   const userShares = activeBucket ? userBucketShares[Number(activeBucket.id)] ?? 0n : 0n;
 
-  // Share NAV in XLM (virtual 1e6 offset mirrors contracts/wickless-pool/src/math.rs)
-  const sharePriceXlm = useMemo(() => {
-    if (!activeBucket || activeBucket.total_shares <= 0n || activeBucket.bucket_xlm <= 0n) {
-      return 1;
-    }
-    return Number(activeBucket.bucket_xlm) / Number(activeBucket.total_shares);
-  }, [activeBucket]);
+  // Exact BigInt NAV + pending mark-to-market rebalance projection
+  const { sharePriceXlm, pendingDeltaPct, emaDiffPct } = useMemo(() => {
+    if (!activeBucket) return { sharePriceXlm: 1, pendingDeltaPct: 0, emaDiffPct: 0 };
+    const nav = computeShareNavXlm(activeBucket.bucket_xlm, activeBucket.total_shares);
+    let deltaPct = 0;
+    let emaDiff = 0;
 
+    if (activeQuote && activeBucket.last_price_e7 > 0n) {
+      const dt = BigInt(Math.max(1, nowSec - Number(activeBucket.last_update_ts)));
+      const { safePrice } = clampWickPrice(
+        activeQuote.median_price_e7,
+        activeBucket.last_price_e7,
+        activeBucket.ema_price_e7,
+        dt
+      );
+      if (activeBucket.bucket_xlm > 0n && poolState) {
+        const pnl = computeBucketPnlDelta(
+          activeBucket.bucket_xlm,
+          activeBucket.target_lev,
+          activeBucket.is_coin_margined,
+          activeBucket.last_price_e7,
+          safePrice,
+          poolState.lp_xlm
+        );
+        deltaPct = (Number(pnl) / Number(activeBucket.bucket_xlm)) * 100;
+      }
+      if (activeBucket.ema_price_e7 > 0n) {
+        emaDiff =
+          ((Number(activeQuote.median_price_e7) - Number(activeBucket.ema_price_e7)) /
+            Number(activeBucket.ema_price_e7)) *
+          100;
+      }
+    }
+    return { sharePriceXlm: nav, pendingDeltaPct: deltaPct, emaDiffPct: emaDiff };
+  }, [activeBucket, activeQuote, poolState, nowSec]);
+
+  // Exact contract formula: base_fee_bps + spread_bps / 2 (contracts/wickless-pool/src/math.rs:124)
   const feeBps = useMemo(() => {
-    const base = Number(poolConfig?.base_fee_bps ?? 30n);
-    const spread = Number(activeQuote?.spread_bps ?? 0n);
-    return base + spread;
+    const base = poolConfig?.base_fee_bps ?? 30n;
+    const spread = activeQuote?.spread_bps ?? 0n;
+    return computeExecFeeBps(base, spread);
   }, [poolConfig, activeQuote]);
+
+  const maxBuyCapXlm = useMemo(() => {
+    if (!poolState || !activeBucket) return null;
+    return computeMaxBuyOrderXlm(
+      poolState.lp_xlm,
+      poolState.ema_depth_xlm,
+      poolState.total_exposure_xlm,
+      activeBucket.target_lev,
+      activeBucket.is_coin_margined
+    );
+  }, [poolState, activeBucket]);
 
   const parsedAmount = parsePositiveDecimal(amountInput);
   const amountStroops = parsedAmount.ok ? BigInt(Math.round(parsedAmount.value * 10_000_000)) : 0n;
@@ -97,22 +146,39 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
       ? userXlmBalance - GAS_BUFFER_STROOPS
       : 0n;
 
+  const anomalyActive = poolConfig ? Number(poolConfig.anomaly_until) > nowSec : false;
+
   const ticketError = useMemo(() => {
     if (!amountTouched) return null;
     if (!parsedAmount.ok) return parsedAmount.error;
     if (side === "sell" && amountStroops > userShares) {
       return `Exceeds your ${formatXlm(userShares, 2)} share balance.`;
     }
-    if (side === "buy" && userXlmBalance !== null && amountStroops > availableBuyStroops) {
-      return `Exceeds spendable balance (${formatXlm(availableBuyStroops, 2)} XLM after 2 XLM reserve).`;
+    if (side === "buy") {
+      if (userXlmBalance !== null && amountStroops > availableBuyStroops) {
+        return `Exceeds spendable balance (${formatXlm(availableBuyStroops, 2)} XLM after 2 XLM reserve).`;
+      }
+      if (maxBuyCapXlm !== null && amountStroops > maxBuyCapXlm) {
+        return `Exceeds 80% exposure cap headroom (max ~${formatXlm(maxBuyCapXlm, 1)} XLM).`;
+      }
     }
     return null;
-  }, [amountTouched, parsedAmount, side, amountStroops, userShares, userXlmBalance, availableBuyStroops]);
+  }, [
+    amountTouched,
+    parsedAmount,
+    side,
+    amountStroops,
+    userShares,
+    userXlmBalance,
+    availableBuyStroops,
+    maxBuyCapXlm,
+  ]);
 
   const applyPreset = (pct: number) => {
     setAmountTouched(false);
     if (side === "buy") {
-      const cap = userXlmBalance !== null ? availableBuyStroops : 500_000_000n; // 50 XLM default fallback before connect
+      let cap = userXlmBalance !== null ? availableBuyStroops : 500_000_000n;
+      if (maxBuyCapXlm !== null && maxBuyCapXlm < cap) cap = maxBuyCapXlm;
       const target = (cap * BigInt(pct)) / 100n;
       const xlm = Number(target) / 10_000_000;
       setAmountInput(xlm > 0 ? xlm.toFixed(2).replace(/\.00$/, "") : "10");
@@ -150,23 +216,20 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
     }
   };
 
-  const launchCheck = validateTokenSymbol(launchSym);
-  const handleLaunchSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLaunchSymTouched(true);
-    if (!launchCheck.ok) return;
-    const ok = await onLaunchToken(launchCheck.value, launchAsset, launchLev);
-    if (ok) {
-      setShowLaunch(false);
-      setLaunchSymTouched(false);
+  // Exact BigInt buy/sell output estimation matching lib.rs
+  const estOutputStr = useMemo(() => {
+    if (!activeBucket || !parsedAmount.ok || amountStroops <= 0n) return "—";
+    if (side === "buy") {
+      const fee = (amountStroops * feeBps) / BPS_DENOM;
+      const net = amountStroops - fee;
+      const estShares = computeMintShares(net, activeBucket.total_shares, activeBucket.bucket_xlm);
+      return `${formatXlm(estShares, 2)} sh`;
     }
-  };
-
-  const estOutput = useMemo(() => {
-    if (!parsedAmount.ok) return 0;
-    const afterFee = parsedAmount.value * (1 - feeBps / 10_000);
-    return side === "buy" ? afterFee / sharePriceXlm : afterFee * sharePriceXlm;
-  }, [parsedAmount, feeBps, sharePriceXlm, side]);
+    const gross = computeRedeemAssets(amountStroops, activeBucket.total_shares, activeBucket.bucket_xlm);
+    const fee = (gross * feeBps) / BPS_DENOM;
+    const payout = gross > fee ? gross - fee : 0n;
+    return `${formatXlm(payout, 2)} XLM`;
+  }, [activeBucket, parsedAmount, amountStroops, feeBps, side]);
 
   if (loading && buckets.length === 0) {
     return (
@@ -187,12 +250,13 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
       {/* Left 65% Visual Stage */}
       <div className="stage">
         <div className="switcher-row">
-          <div className="instrument-strip" role="group" aria-label="Select leveraged token">
+          <div className="instrument-strip" role="group" aria-label="Select live leveraged token">
             {buckets.map((b) => {
               const id = Number(b.id);
               const lev = Number(b.target_lev);
               const isShort = lev < 0;
               const q = quotes[b.asset];
+              const owned = userBucketShares[id] ?? 0n;
               return (
                 <button
                   key={id}
@@ -200,19 +264,25 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                   className="instrument-pill interactive"
                   aria-pressed={activeBucket ? Number(activeBucket.id) === id : false}
                   onClick={() => {
-                    setSelectedId(id);
+                    onSelectBucket(id);
                     setAmountTouched(false);
                   }}
                 >
                   <span className="instrument-pill-top">
-                    <span>{b.name}</span>
+                    <span className="row-inline" style={{ gap: "6px" }}>
+                      <AssetBadge symbol={b.asset} size={18} />
+                      <span>{b.name}</span>
+                    </span>
                     <span className={isShort ? "text-short" : "text-long"}>
                       {lev > 0 ? `+${lev}x` : `${lev}x`}
                     </span>
                   </span>
                   <span className="instrument-pill-sub tnum">
-                    <span>{b.asset}</span>
-                    <span>{q ? formatUsdE7(q.median_price_e7) : "—"}</span>
+                    <span>
+                      {b.asset}
+                      {owned > 0n ? ` · ${formatXlm(owned, 1)} sh` : b.is_coin_margined ? " · Coin" : ""}
+                    </span>
+                    <span>{q ? formatSmartUsdE7(q.median_price_e7) : "—"}</span>
                   </span>
                 </button>
               );
@@ -221,97 +291,24 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
 
           <button
             type="button"
-            className="btn btn-sm interactive"
-            aria-expanded={showLaunch}
-            onClick={() => setShowLaunch((v) => !v)}
+            className="btn btn-sm btn-primary interactive"
+            onClick={onOpenLibrary}
+            title="Browse 20 oracle-verified assets and launch tokens in 1 click (Press /)"
           >
-            {showLaunch ? <X size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
-            <span>{showLaunch ? "Close" : "Launch Token"}</span>
+            <Library size={13} aria-hidden="true" />
+            <span>Token Library</span>
+            <span className="kbd" style={{ background: "rgba(255,255,255,0.16)", color: "#fff", borderColor: "rgba(255,255,255,0.28)" }}>
+              /
+            </span>
           </button>
         </div>
 
-        {showLaunch && (
-          <form className="drawer-panel" onSubmit={handleLaunchSubmit} noValidate>
-            <div className="row-between">
-              <strong style={{ fontSize: "14px" }}>Permissionless Token Launcher</strong>
-              <span className="tag tag-neutral">Shares unified Earn Pool</span>
-            </div>
-            <div className="drawer-grid">
-              <div className="field-group">
-                <label className="field-label" htmlFor="launch-sym">
-                  Token Symbol
-                </label>
-                <input
-                  id="launch-sym"
-                  className="field-input mono"
-                  value={launchSym}
-                  onChange={(e) => setLaunchSym(e.target.value)}
-                  onBlur={() => setLaunchSymTouched(true)}
-                  placeholder="ETH3L"
-                  aria-invalid={launchSymTouched && !launchCheck.ok}
-                  aria-describedby={launchSymTouched && !launchCheck.ok ? "launch-sym-err" : undefined}
-                />
-                {launchSymTouched && !launchCheck.ok && (
-                  <span id="launch-sym-err" className="field-error">
-                    {launchCheck.error}
-                  </span>
-                )}
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="launch-asset">
-                  Live Oracle Feed
-                </label>
-                <select
-                  id="launch-asset"
-                  className="field-select"
-                  value={launchAsset}
-                  onChange={(e) => setLaunchAsset(e.target.value)}
-                >
-                  <option value="ETH">ETH (Reflector + RedStone)</option>
-                  <option value="BTC">BTC (Reflector + RedStone)</option>
-                  <option value="XLM">XLM (Coin-Margined Reflector)</option>
-                  <option value="EUR">EUR (Reflector FX)</option>
-                </select>
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="launch-lev">
-                  Target Leverage
-                </label>
-                <select
-                  id="launch-lev"
-                  className="field-select"
-                  value={launchLev}
-                  onChange={(e) => setLaunchLev(Number(e.target.value))}
-                >
-                  <option value={3}>+3x Long</option>
-                  <option value={2}>+2x Long</option>
-                  <option value={-2}>-2x Short</option>
-                  <option value={-3}>-3x Short</option>
-                </select>
-              </div>
-            </div>
-            <div className="row-between">
-              <span className="prose-note" style={{ fontSize: "12.5px" }}>
-                Contract verifies live multi-oracle availability before minting the bucket.
-              </span>
-              <button
-                type="submit"
-                className="btn btn-sm btn-primary interactive"
-                disabled={Boolean(busy)}
-              >
-                {busy === "Launch Token" ? "Launching…" : "Deploy On-Chain"}
-              </button>
-            </div>
-          </form>
-        )}
-
         {activeBucket && (
-          <section className="panel" aria-label={`${activeBucket.name} overview and wick replay`}>
-            <div className="verdict-head" style={{ marginBottom: "18px" }}>
+          <section className="panel" aria-label={`${activeBucket.name} live price chart and wick replay`}>
+            <div className="verdict-head" style={{ marginBottom: "16px" }}>
               <div>
                 <h1 className="verdict-title">
+                  <AssetBadge symbol={activeBucket.asset} size={28} />
                   <span>{activeBucket.name}</span>
                   <span
                     className={`tag ${Number(activeBucket.target_lev) < 0 ? "tag-short" : "tag-long"}`}
@@ -320,17 +317,21 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                       ? `+${activeBucket.target_lev}x Long`
                       : `${activeBucket.target_lev}x Short`}
                   </span>
+                  {activeBucket.is_coin_margined && <span className="tag tag-neutral">Coin-Margined</span>}
                 </h1>
                 <p className="verdict-sub tnum">
                   {activeBucket.asset} Spot:{" "}
                   <strong style={{ color: "var(--ink)" }}>
-                    {activeQuote ? formatUsdE7(activeQuote.median_price_e7) : "—"}
+                    {activeQuote ? formatSmartUsdE7(activeQuote.median_price_e7) : "—"}
                   </strong>
-                  {" · "}300s Guarded EMA:{" "}
+                  {" · "}300s EMA:{" "}
                   <strong style={{ color: "var(--ink)" }}>
-                    {formatUsdE7(activeBucket.ema_price_e7)}
+                    {formatSmartUsdE7(activeBucket.ema_price_e7)}
                   </strong>
-                  {activeQuote ? ` · Spread ${activeQuote.spread_bps.toString()} bps` : ""}
+                  {Math.abs(emaDiffPct) >= 0.01 && (
+                    <span> ({emaDiffPct > 0 ? "+" : ""}{emaDiffPct.toFixed(2)}%)</span>
+                  )}
+                  {" · "}Synced {formatRelativeAge(Number(activeBucket.last_update_ts), nowSec)}
                 </p>
               </div>
 
@@ -339,7 +340,28 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                   {sharePriceXlm.toFixed(4)}
                   <span className="kpi-unit">XLM / share</span>
                 </p>
-                <div style={{ marginTop: "6px", display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ marginTop: "6px", display: "flex", justifyContent: "flex-end", gap: "6px", flexWrap: "wrap" }}>
+                  <div className="seg-track" role="group" aria-label="Chart mode">
+                    <button
+                      type="button"
+                      className="seg-btn interactive"
+                      aria-pressed={chartMode === "live"}
+                      onClick={() => setChartMode("live")}
+                      style={{ minHeight: "26px", fontSize: "12px", padding: "0 9px" }}
+                    >
+                      Live Price
+                    </button>
+                    <button
+                      type="button"
+                      className="seg-btn interactive"
+                      aria-pressed={chartMode === "wick"}
+                      onClick={() => setChartMode("wick")}
+                      style={{ minHeight: "26px", fontSize: "12px", padding: "0 9px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                    >
+                      <Zap size={11} aria-hidden="true" />
+                      Wick Replay
+                    </button>
+                  </div>
                   <button
                     type="button"
                     className="btn btn-sm interactive"
@@ -347,25 +369,41 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
                     onClick={() => onSyncToken(Number(activeBucket.id))}
                   >
                     <RefreshCw size={12} aria-hidden="true" />
-                    {busy === "Sync Token NAV" ? "Syncing…" : "Sync NAV"}
+                    <span>
+                      {busy === "Sync Token NAV"
+                        ? "Syncing…"
+                        : Math.abs(pendingDeltaPct) >= 0.05
+                        ? `Sync NAV (${pendingDeltaPct > 0 ? "+" : ""}${pendingDeltaPct.toFixed(2)}%)`
+                        : "Sync NAV"}
+                    </span>
                   </button>
                 </div>
               </div>
             </div>
 
-            <WickStressChart
-              asset={activeBucket.asset}
-              spotPriceE7={activeQuote?.median_price_e7 ?? activeBucket.last_price_e7}
-              targetLev={Number(activeBucket.target_lev)}
-              stressResult={stressResult}
-              busy={Boolean(busy)}
-              onVerifyOnChain={(crashBps) => onRunStress(activeBucket.asset, crashBps)}
-            />
+            {chartMode === "live" ? (
+              <LivePriceChart
+                asset={activeBucket.asset}
+                poolConfig={poolConfig}
+                liveSpotE7={activeQuote?.median_price_e7 ?? activeBucket.last_price_e7}
+                onSwitchToWickMode={() => setChartMode("wick")}
+              />
+            ) : (
+              <WickStressChart
+                asset={activeBucket.asset}
+                spotPriceE7={activeQuote?.median_price_e7 ?? activeBucket.last_price_e7}
+                targetLev={Number(activeBucket.target_lev)}
+                isCoinMargined={activeBucket.is_coin_margined}
+                stressReplay={stressReplay}
+                busy={busy === "Stress Replay"}
+                onVerifyOnChain={(crashBps) => onRunStress(activeBucket.asset, crashBps)}
+              />
+            )}
 
             <div className="ledger-grid" style={{ marginTop: "18px" }}>
               <div>
                 <div className="ledger-cell-label">Liquidation Price</div>
-                <div className="ledger-cell-val text-long">None (Auto-Rebalanced)</div>
+                <div className="ledger-cell-val text-long">None (500 bps/s Guard)</div>
               </div>
               <div>
                 <div className="ledger-cell-label">Bucket Backing</div>
@@ -373,7 +411,12 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               </div>
               <div>
                 <div className="ledger-cell-label">Your Position</div>
-                <div className="ledger-cell-val tnum">{formatXlm(userShares, 2)} shares</div>
+                <div className="ledger-cell-val tnum">
+                  {formatXlm(userShares, 2)} sh
+                  {userShares > 0n
+                    ? ` (${formatXlm(computeRedeemAssets(userShares, activeBucket.total_shares, activeBucket.bucket_xlm), 1)} XLM)`
+                    : ""}
+                </div>
               </div>
               <div>
                 <div className="ledger-cell-label">Rebalances / Fees</div>
@@ -442,6 +485,14 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
             </div>
           )}
 
+          {(poolConfig?.paused || anomalyActive) && side === "buy" && (
+            <div className="field-error" style={{ color: "var(--warn)" }}>
+              {poolConfig?.paused
+                ? "Protocol trading is temporarily paused."
+                : "5-minute anomaly drawdown cooldown active — new buys paused."}
+            </div>
+          )}
+
           <div className="preset-row" role="group" aria-label="Amount percentage presets">
             {[25, 50, 75, 100].map((pct) => (
               <button
@@ -459,26 +510,24 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
           <div className="kv-list">
             <div className="kv-row">
               <span className="kv-label">{side === "buy" ? "Est. Shares Received" : "Est. XLM Payout"}</span>
+              <span className="kv-val tnum">{estOutputStr}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Dynamic Execution Fee</span>
               <span className="kv-val tnum">
-                {estOutput > 0
-                  ? `${estOutput.toFixed(2)} ${side === "buy" ? "sh" : "XLM"}`
-                  : "—"}
+                {(Number(feeBps) / 100).toFixed(2)}% (80% to LPs)
               </span>
             </div>
-            <div className="kv-row">
-              <span className="kv-label">Dynamic Spread + Fee</span>
-              <span className="kv-val tnum">{(feeBps / 100).toFixed(2)}% (80% to LPs)</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">Liquidation Risk</span>
-              <span className="kv-val text-long">Zero (500 bps/s clamp)</span>
-            </div>
-            {poolState && (
+            {side === "buy" && maxBuyCapXlm !== null && (
               <div className="kv-row">
-                <span className="kv-label">Shared Pool Depth</span>
-                <span className="kv-val tnum">{formatXlm(poolState.lp_xlm, 0)} XLM</span>
+                <span className="kv-label">Max Order (80% Cap)</span>
+                <span className="kv-val tnum">{formatXlm(maxBuyCapXlm, 1)} XLM</span>
               </div>
             )}
+            <div className="kv-row">
+              <span className="kv-label">Liquidation Risk</span>
+              <span className="kv-val text-long">Zero (Auto-Rebalanced)</span>
+            </div>
           </div>
 
           {side === "sell" && pqLock?.locked && (
@@ -495,6 +544,7 @@ export const TradeDesk: React.FC<TradeDeskProps> = ({
               Boolean(busy) ||
               !activeBucket ||
               !parsedAmount.ok ||
+              (side === "buy" && (Boolean(poolConfig?.paused) || anomalyActive)) ||
               (side === "sell" && (userShares <= 0n || amountStroops > userShares))
             }
           >

@@ -1,9 +1,13 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import deployment from "../../../deployments/testnet.json";
+import { KeyedStressReplay } from "./components/charts/WickStressChart";
+import { ActivityDrawer, ActivityEntry } from "./components/chrome/ActivityDrawer";
 import { Header } from "./components/chrome/Header";
 import { JudgeProofBar } from "./components/chrome/JudgeProofBar";
+import { PortfolioStrip } from "./components/chrome/PortfolioStrip";
 import { ReceiptNotice, ReceiptToast } from "./components/chrome/ReceiptToast";
+import { AssetLibraryModal } from "./components/common/AssetLibraryModal";
 import { EarnDesk } from "./components/desks/EarnDesk";
 import { PqVaultDesk } from "./components/desks/PqVaultDesk";
 import { PredictDesk } from "./components/desks/PredictDesk";
@@ -38,25 +42,113 @@ import {
 import { parseMuxId } from "./lib/validators";
 
 const CONTRACT_ID = deployment.contractId;
+const ACTIVITY_STORAGE_KEY = `wickless_activity_v2:${CONTRACT_ID}`;
+
+function loadSavedActivity(): ActivityEntry[] {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ActivityEntry[];
+    return Array.isArray(parsed) ? parsed.slice(0, 30) : [];
+  } catch {
+    return [];
+  }
+}
 
 export default function App() {
   const [tab, setTab] = useUrlTab();
   const [wallet, setWallet] = useState<WalletSession | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptNotice | null>(null);
-  const [stressResult, setStressResult] = useState<StressReplayResult | null>(null);
+  const [stressReplay, setStressReplay] = useState<KeyedStressReplay | null>(null);
   const [muxIdStr, setMuxIdStr] = useState<string>("42");
+
+  // Controlled active selections + terminal overlays
+  const [selectedBucketId, setSelectedBucketId] = useState<number>(0);
+  const [selectedMarketId, setSelectedMarketId] = useState<number>(0);
+  const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
+  const [activityOpen, setActivityOpen] = useState<boolean>(false);
+  const [activity, setActivity] = useState<ActivityEntry[]>(loadSavedActivity);
 
   const muxIdBigInt = useMemo(() => {
     const parsed = parseMuxId(muxIdStr);
     return parsed.ok ? parsed.value : 42n;
   }, [muxIdStr]);
 
-  const { status, refreshing, error, data, nowSec, refresh } = useWicklessData(
-    CONTRACT_ID,
-    wallet?.publicKey,
-    muxIdBigInt
-  );
+  const { status, refreshing, error, data, muxLpTotal, nowSec, refresh, mergeQuotes } =
+    useWicklessData(CONTRACT_ID, wallet?.publicKey, muxIdBigInt, Boolean(busy));
+
+  const recordActivity = useCallback((label: string, notice: ReceiptNotice) => {
+    const hashes = notice.txHashes?.length
+      ? notice.txHashes
+      : notice.txHash
+      ? [notice.txHash]
+      : [];
+    const entry: ActivityEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      tsSec: Math.floor(Date.now() / 1000),
+      label,
+      tone: notice.tone,
+      title: notice.title,
+      detail: notice.detail,
+      txHashes: hashes,
+    };
+    setActivity((prev) => {
+      const next = [entry, ...prev].slice(0, 30);
+      try {
+        localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  }, []);
+
+  const clearActivity = useCallback(() => {
+    setActivity([]);
+    try {
+      localStorage.removeItem(ACTIVITY_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Global keyboard shortcuts: / or Cmd/Ctrl+K -> Asset Library, A -> Activity, 1-4 -> Desks
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setLibraryOpen((v) => !v);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (inEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        setLibraryOpen(true);
+      } else if (e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setActivityOpen((v) => !v);
+      } else if (e.key === "1") {
+        setTab("trade");
+      } else if (e.key === "2") {
+        setTab("predict");
+      } else if (e.key === "3") {
+        setTab("earn");
+      } else if (e.key === "4") {
+        setTab("vault");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setTab]);
 
   const ensureSigner = useCallback(async (): Promise<WalletSession> => {
     if (wallet) return wallet;
@@ -66,32 +158,38 @@ export default function App() {
   }, [wallet]);
 
   const runAction = useCallback(
-    async (label: string, fn: (w: WalletSession) => Promise<ReceiptNotice>): Promise<boolean> => {
+    async <T,>(
+      label: string,
+      fn: (w: WalletSession) => Promise<{ notice: ReceiptNotice; value?: T }>
+    ): Promise<T | null> => {
       setBusy(label);
       setReceipt(null);
       try {
         const w = await ensureSigner();
-        const notice = await fn(w);
+        const { notice, value } = await fn(w);
         setReceipt(notice);
-        await refresh(w.publicKey, muxIdBigInt);
-        return notice.tone !== "err";
+        recordActivity(label, notice);
+        await refresh(w.publicKey);
+        return notice.tone !== "err" ? (value ?? (true as unknown as T)) : null;
       } catch (err) {
         const translated = translateSorobanError(err);
-        setReceipt({
+        const errNotice: ReceiptNotice = {
           tone: "err",
           title: translated.headline,
           detail: translated.recovery,
           rawError: translated.raw,
-        });
-        return false;
+        };
+        setReceipt(errNotice);
+        recordActivity(label, errNotice);
+        return null;
       } finally {
         setBusy(null);
       }
     },
-    [ensureSigner, refresh, muxIdBigInt]
+    [ensureSigner, refresh, recordActivity]
   );
 
-  // --- Wallet controls (Freighter strictly decoupled from Demo Sponsor) ---
+  // --- Wallet Controls ---
   const handleConnectFreighter = async () => {
     setBusy("Connect Freighter");
     try {
@@ -102,7 +200,7 @@ export default function App() {
         title: "Freighter Wallet Connected",
         detail: `Active Testnet signer: ${middleTruncate(session.publicKey, 8, 6)}`,
       });
-      await refresh(session.publicKey, muxIdBigInt);
+      await refresh(session.publicKey);
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -126,7 +224,7 @@ export default function App() {
         title: "Testnet Demo Sponsor Ready",
         detail: `Auto-funded Stellar Testnet account ${middleTruncate(session.publicKey, 8, 6)}. Ready for 1-click transactions.`,
       });
-      await refresh(session.publicKey, muxIdBigInt);
+      await refresh(session.publicKey);
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -150,7 +248,7 @@ export default function App() {
         title: "Fresh Demo Account Funded",
         detail: `Created and funded new Testnet account ${middleTruncate(session.publicKey, 8, 6)} with 10,000 XLM via Friendbot.`,
       });
-      await refresh(session.publicKey, muxIdBigInt);
+      await refresh(session.publicKey);
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -177,7 +275,7 @@ export default function App() {
   const handleTryLiveTrade = () =>
     void runAction("Try Live Trade", async (w) => {
       const muxW = encodeMuxedContractW(CONTRACT_ID, 42n);
-      await invokeContract(w, CONTRACT_ID, "deposit_lp_muxed", [
+      const dep = await invokeContract(w, CONTRACT_ID, "deposit_lp_muxed", [
         scAddr(w.publicKey),
         scAddr(muxW),
         scI128(xlmToStroops(100)),
@@ -188,11 +286,13 @@ export default function App() {
         scI128(xlmToStroops(50)),
       ]);
       return {
-        tone: "ok",
-        title: "Live Testnet Trade Executed (Zero Liquidations)",
-        detail:
-          "Routed 100 XLM via CAP-0084 W... muxed address into the Earn Pool and bought 50 XLM of BTC3L priced by live Reflector + RedStone feeds.",
-        txHash: buy.txHash,
+        notice: {
+          tone: "ok",
+          title: "Live Testnet Trade Executed (Zero Liquidations)",
+          detail:
+            "Routed 100 XLM via CAP-0084 W... muxed address into the Earn Pool and bought 50 XLM of BTC3L priced by live Reflector + RedStone feeds.",
+          txHashes: [dep.txHash, buy.txHash],
+        },
       };
     });
 
@@ -222,19 +322,23 @@ export default function App() {
           scOptBytes(null),
         ]);
         return {
-          tone: "err",
-          title: "Unexpectedly allowed unsigned withdrawal",
-          detail: "The locked vault should have rejected a withdrawal without an ML-DSA-65 signature.",
+          notice: {
+            tone: "err",
+            title: "Unexpectedly allowed unsigned withdrawal",
+            detail: "The locked vault should have rejected a withdrawal without an ML-DSA-65 signature.",
+          },
         };
       } catch (refusalErr) {
         const translated = translateSorobanError(refusalErr);
         return {
-          tone: "refusal",
-          title: `On-Chain Refusal Verified — ${translated.headline}`,
-          detail:
-            "Armed ML-DSA-65 Vault Lock on Stellar Testnet, then attempted an unsigned withdrawal. The Soroban contract rejected it live.",
-          txHash: lockRes.txHash,
-          rawError: translated.raw,
+          notice: {
+            tone: "refusal",
+            title: `On-Chain Refusal Verified — ${translated.headline}`,
+            detail:
+              "Armed ML-DSA-65 Vault Lock on Stellar Testnet, then attempted an unsigned withdrawal. The Soroban contract rejected it live.",
+            txHash: lockRes.txHash,
+            rawError: translated.raw,
+          },
         };
       }
     });
@@ -250,17 +354,21 @@ export default function App() {
           w.publicKey
         );
         return {
-          tone: "err",
-          title: "Expected exposure cap refusal",
-          detail: "Oversized order should have exceeded the 80% exposure cap.",
+          notice: {
+            tone: "err",
+            title: "Expected exposure cap refusal",
+            detail: "Oversized order should have exceeded the 80% exposure cap.",
+          },
         };
       } catch (refusalErr) {
         const translated = translateSorobanError(refusalErr);
         return {
-          tone: "refusal",
-          title: `On-Chain Refusal Verified — ${translated.headline}`,
-          detail: `Simulated a ${formatXlm(oversized, 0)} XLM leveraged order against live Testnet pool depth. Soroban enforced the 80% safety cap.`,
-          rawError: translated.raw,
+          notice: {
+            tone: "refusal",
+            title: `On-Chain Refusal Verified — ${translated.headline}`,
+            detail: `Simulated a ${formatXlm(oversized, 0)} XLM leveraged order against live Testnet pool depth. Soroban enforced the 80% safety cap.`,
+            rawError: translated.raw,
+          },
         };
       }
     });
@@ -275,10 +383,12 @@ export default function App() {
       ]);
       const name = data.buckets.find((b) => Number(b.id) === bucketId)?.name ?? `Token #${bucketId}`;
       return {
-        tone: "ok",
-        title: `Bought ${amountXlm} XLM of ${name}`,
-        detail: "Zero liquidation price · 80% exposure safety cap and live multi-oracle guard verified on-chain.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Bought ${amountXlm} XLM of ${name}`,
+          detail: "Zero liquidation price · 80% exposure safety cap and live multi-oracle guard verified on-chain.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -297,12 +407,14 @@ export default function App() {
       ]);
       const name = data.buckets.find((b) => Number(b.id) === bucketId)?.name ?? `Token #${bucketId}`;
       return {
-        tone: "ok",
-        title: `Sold ${formatXlm(shares, 2)} ${name} shares`,
-        detail: sig
-          ? "Verified 3,309 B NIST ML-DSA-65 post-quantum signature on-chain and settled to Native XLM."
-          : "Settled directly back to Native XLM via live multi-oracle guard.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Sold ${formatXlm(shares, 2)} ${name} shares`,
+          detail: sig
+            ? "Verified 3,309 B NIST ML-DSA-65 post-quantum signature on-chain and settled to Native XLM."
+            : "Settled directly back to Native XLM via live multi-oracle guard.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -311,26 +423,32 @@ export default function App() {
       const res = await invokeContract(w, CONTRACT_ID, "sync_token", [scU32(bucketId)]);
       const name = data.buckets.find((b) => Number(b.id) === bucketId)?.name ?? `Token #${bucketId}`;
       return {
-        tone: "ok",
-        title: `Synced ${name} NAV On-Chain`,
-        detail: "Rebalanced bucket PnL and updated 300s slew-clamped EMA from live Reflector + RedStone feeds.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Synced ${name} NAV On-Chain`,
+          detail: "Rebalanced bucket PnL and updated 300s slew-clamped EMA from live Stellar oracle feeds.",
+          txHash: res.txHash,
+        },
       };
     });
 
-  const handleLaunchToken = (symbol: string, asset: string, leverage: number) =>
-    runAction("Launch Token", async (w) => {
+  const handleLaunchToken = (symbol: string, asset: string, leverage: number): Promise<number | null> =>
+    runAction<number>("Launch Token", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "launch_token", [
         scAddr(w.publicKey),
         scSym(symbol),
         scSym(asset),
         scI128(BigInt(leverage)),
       ]);
+      const bucketId = typeof res.result === "number" ? res.result : Number(res.result ?? 0);
       return {
-        tone: "ok",
-        title: `Launched ${symbol} Permissionlessly`,
-        detail: `Verified live ${asset} multi-oracle feed on-chain. Shares the unified Earn Pool and 80% exposure cap.`,
-        txHash: res.txHash,
+        value: bucketId,
+        notice: {
+          tone: "ok",
+          title: `Launched ${symbol} Permissionlessly`,
+          detail: `Verified live ${asset} Stellar oracle feed on-chain. Shares the unified Earn Pool and 80% exposure cap.`,
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -345,7 +463,7 @@ export default function App() {
         scI128(start),
         scI128(BigInt(crashBps)),
       ]);
-      setStressResult(res);
+      setStressReplay({ asset, crashBps, result: res });
     } catch (err) {
       const translated = translateSorobanError(err);
       setReceipt({
@@ -359,7 +477,7 @@ export default function App() {
     }
   };
 
-  // --- Predict Desk Actions (All 7 Contract Methods Wired!) ---
+  // --- Predict Desk Actions ---
   const handleBet = (marketId: number, outcome: number, amountXlm: number) =>
     void runAction("Place Bet", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "bet_prediction", [
@@ -369,10 +487,12 @@ export default function App() {
         scI128(xlmToStroops(amountXlm)),
       ]);
       return {
-        tone: "ok",
-        title: `Staked ${amountXlm} XLM on Market #${marketId}`,
-        detail: "1.0% fee routed to Earn Pool LPs · 0-stroop balance conservation verified.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Staked ${amountXlm} XLM on Market #${marketId}`,
+          detail: "1.0% fee routed to Earn Pool LPs · 0-stroop balance conservation verified.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -383,8 +503,8 @@ export default function App() {
     thresholdsE7: bigint[];
     outcomeCount: number;
     durationSec: number;
-  }) =>
-    runAction("Create Market", async (w) => {
+  }): Promise<number | null> =>
+    runAction<number>("Create Market", async (w) => {
       const latestTs = Math.max(
         Math.floor(Date.now() / 1000),
         Number(data.poolState?.ema_depth_ts ?? 0n),
@@ -400,14 +520,18 @@ export default function App() {
         scU32(params.outcomeCount),
         scU64(expiry),
       ]);
+      const marketId = typeof res.result === "number" ? res.result : Number(res.result ?? 0);
       return {
-        tone: "ok",
-        title: "Created Permissionless Prediction Market",
-        detail:
-          params.kind === 2
-            ? "Resolves via open bonded proposal + challenge window with zero central gatekeepers."
-            : `Auto-settles on-chain via live ${params.asset} multi-oracle median price.`,
-        txHash: res.txHash,
+        value: marketId,
+        notice: {
+          tone: "ok",
+          title: "Created Permissionless Prediction Market",
+          detail:
+            params.kind === 2
+              ? "Resolves via open bonded proposal + challenge window with zero central gatekeepers."
+              : `Auto-settles on-chain via live ${params.asset} multi-oracle median price.`,
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -415,10 +539,12 @@ export default function App() {
     void runAction("Resolve Price Market", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "resolve_price_prediction", [scU32(marketId)]);
       return {
-        tone: "ok",
-        title: `Market #${marketId} Settled via Live Oracles`,
-        detail: "Winning outcome locked from Reflector + RedStone median feed. Winners can now claim payouts.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Market #${marketId} Settled via Live Oracles`,
+          detail: "Winning outcome locked from Reflector + RedStone median feed. Winners can now claim payouts.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -430,10 +556,12 @@ export default function App() {
         scU32(outcome),
       ]);
       return {
-        tone: "ok",
-        title: `Outcome Proposed for Market #${marketId}`,
-        detail: "50 XLM proposer bond posted on-chain. Challenge window is now open.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Outcome Proposed for Market #${marketId}`,
+          detail: "50 XLM proposer bond posted on-chain. Challenge window is now open.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -444,10 +572,12 @@ export default function App() {
         scU32(marketId),
       ]);
       return {
-        tone: "refusal",
-        title: `Disputed Proposal on Market #${marketId}`,
-        detail: "50 XLM challenger bond matched on-chain. Escalated to 2-of-3 Post-Quantum ML-DSA-65 referees.",
-        txHash: res.txHash,
+        notice: {
+          tone: "refusal",
+          title: `Disputed Proposal on Market #${marketId}`,
+          detail: "50 XLM challenger bond matched on-chain. Escalated to 2-of-3 Post-Quantum ML-DSA-65 referees.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -455,10 +585,12 @@ export default function App() {
     void runAction("Finalize Outcome", async (w) => {
       const res = await invokeContract(w, CONTRACT_ID, "finalize_event_outcome", [scU32(marketId)]);
       return {
-        tone: "ok",
-        title: `Finalized Market #${marketId}`,
-        detail: "Unchallenged outcome finalized and proposer bond returned. Winners can now claim payouts.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Finalized Market #${marketId}`,
+          detail: "Unchallenged outcome finalized and proposer bond returned. Winners can now claim payouts.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -469,10 +601,12 @@ export default function App() {
         scU32(marketId),
       ]);
       return {
-        tone: "ok",
-        title: `Claimed Winnings from Market #${marketId}`,
-        detail: "Payout transferred directly to your Stellar account.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Claimed Winnings from Market #${marketId}`,
+          detail: "Payout transferred directly to your Stellar account.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -483,10 +617,12 @@ export default function App() {
         scU32(marketId),
       ]);
       return {
-        tone: "ok",
-        title: `Emergency Refund Claimed (#${marketId})`,
-        detail: "Full stake returned after 24-hour unresolved grace period.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Emergency Refund Claimed (#${marketId})`,
+          detail: "Full stake returned after 24-hour unresolved grace period.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -501,10 +637,12 @@ export default function App() {
           scI128(xlmToStroops(amountXlm)),
         ]);
         return {
-          tone: "ok",
-          title: `Deposited ${amountXlm} XLM via CAP-0084 W...`,
-          detail: `Routed to muxed sub-account #${muxId.toString()} (${middleTruncate(muxW, 10, 8)}).`,
-          txHash: res.txHash,
+          notice: {
+            tone: "ok",
+            title: `Deposited ${amountXlm} XLM via CAP-0084 W...`,
+            detail: `Routed to muxed sub-account #${muxId.toString()} (${middleTruncate(muxW, 10, 8)}).`,
+            txHash: res.txHash,
+          },
         };
       }
       const res = await invokeContract(w, CONTRACT_ID, "deposit_lp", [
@@ -512,10 +650,12 @@ export default function App() {
         scI128(xlmToStroops(amountXlm)),
       ]);
       return {
-        tone: "ok",
-        title: `Deposited ${amountXlm} XLM to Earn Pool`,
-        detail: "Earning 80% of leveraged token and prediction market fees.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Deposited ${amountXlm} XLM to Earn Pool`,
+          detail: "Earning 80% of leveraged token and prediction market fees.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -532,12 +672,14 @@ export default function App() {
         scOptBytes(sig),
       ]);
       return {
-        tone: "ok",
-        title: `Withdrew ${formatXlm(shares, 2)} LP shares`,
-        detail: sig
-          ? "Verified 3,309 B NIST ML-DSA-65 signature on-chain before transferring XLM."
-          : "Redeemed LP shares to Native XLM while respecting the 20% idle buffer.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: `Withdrew ${formatXlm(shares, 2)} LP shares`,
+          detail: sig
+            ? "Verified 3,309 B NIST ML-DSA-65 signature on-chain before transferring XLM."
+            : "Redeemed LP shares to Native XLM while respecting the 20% idle buffer.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -550,11 +692,13 @@ export default function App() {
         scBytes(pq.publicKey),
       ]);
       return {
-        tone: "ok",
-        title: "Post-Quantum Vault Lock Armed (ML-DSA-65)",
-        detail:
-          "Registered 1,952 B NIST FIPS 204 public key on Stellar Protocol 30. Withdrawals and token sales now require a 3,309 B PQ signature.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: "Post-Quantum Vault Lock Armed (ML-DSA-65)",
+          detail:
+            "Registered 1,952 B NIST FIPS 204 public key on Stellar Protocol 30. Withdrawals and token sales now require a 3,309 B PQ signature.",
+          txHash: res.txHash,
+        },
       };
     });
 
@@ -568,25 +712,34 @@ export default function App() {
         scBytes(sig),
       ]);
       return {
-        tone: "ok",
-        title: "Post-Quantum Vault Unlocked On-Chain",
-        detail:
-          "Stellar Protocol 30 env.crypto().ml_dsa_65_verify validated your 3,309 B signature and incremented your vault nonce.",
-        txHash: res.txHash,
+        notice: {
+          tone: "ok",
+          title: "Post-Quantum Vault Unlocked On-Chain",
+          detail:
+            "Stellar Protocol 30 env.crypto().ml_dsa_65_verify validated your 3,309 B signature and incremented your vault nonce.",
+          txHash: res.txHash,
+        },
       };
     });
 
   return (
     <div className="app-frame">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       <Header
         activeTab={tab}
         onSelectTab={setTab}
         status={status}
-        btcQuote={data.quotes.BTC}
+        quotes={data.quotes}
+        nowSec={nowSec}
         pqLocked={Boolean(data.pqLock?.locked)}
         wallet={wallet}
         walletXlm={data.userXlmBalance}
+        activityCount={activity.length}
         busy={busy}
+        onOpenActivity={() => setActivityOpen(true)}
         onConnectFreighter={handleConnectFreighter}
         onConnectDemo={handleConnectDemo}
         onResetDemo={handleResetDemo}
@@ -601,7 +754,7 @@ export default function App() {
         onRefresh={() => void refresh()}
       />
 
-      <main className="shell">
+      <main id="main-content" className="shell">
         {error && status === "error" && (
           <div className="receipt-toast err" role="alert">
             <div className="receipt-title">Unable to reach Stellar Testnet RPC</div>
@@ -609,12 +762,32 @@ export default function App() {
           </div>
         )}
 
+        <PortfolioStrip
+          wallet={wallet}
+          walletXlm={data.userXlmBalance}
+          poolState={data.poolState}
+          buckets={data.buckets}
+          userBucketShares={data.userBucketShares}
+          userLpShares={data.userLpShares}
+          predictions={data.predictions}
+          userPredictionPositions={data.userPredictionPositions}
+          pqLock={data.pqLock}
+          onJumpToBucket={(id) => {
+            setSelectedBucketId(id);
+            setTab("trade");
+          }}
+          onJumpToTab={setTab}
+        />
+
         <ReceiptToast receipt={receipt} onDismiss={() => setReceipt(null)} />
 
         <div role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === "trade" && (
             <TradeDesk
               loading={status === "loading"}
+              selectedBucketId={selectedBucketId}
+              onSelectBucket={setSelectedBucketId}
+              onOpenLibrary={() => setLibraryOpen(true)}
               buckets={data.buckets}
               quotes={data.quotes}
               poolState={data.poolState}
@@ -622,12 +795,12 @@ export default function App() {
               userBucketShares={data.userBucketShares}
               userXlmBalance={data.userXlmBalance}
               pqLock={data.pqLock}
-              stressResult={stressResult}
+              nowSec={nowSec}
+              stressReplay={stressReplay}
               busy={busy}
               onBuyToken={handleBuyToken}
               onSellToken={handleSellToken}
               onSyncToken={handleSyncToken}
-              onLaunchToken={handleLaunchToken}
               onRunStress={handleRunStress}
             />
           )}
@@ -635,12 +808,16 @@ export default function App() {
           {tab === "predict" && (
             <PredictDesk
               loading={status === "loading"}
+              selectedMarketId={selectedMarketId}
+              onSelectMarket={setSelectedMarketId}
               predictions={data.predictions}
+              userPredictionPositions={data.userPredictionPositions}
               quotes={data.quotes}
               poolConfig={data.poolConfig}
               userXlmBalance={data.userXlmBalance}
               nowSec={nowSec}
               busy={busy}
+              onMergeQuotes={mergeQuotes}
               onBet={handleBet}
               onCreateMarket={handleCreateMarket}
               onResolvePrice={handleResolvePrice}
@@ -664,7 +841,7 @@ export default function App() {
               userXlmBalance={data.userXlmBalance}
               pqLock={data.pqLock}
               muxIdStr={muxIdStr}
-              muxLpTotal={data.muxLpTotal}
+              muxLpTotal={muxLpTotal}
               busy={busy}
               onMuxIdChange={setMuxIdStr}
               onDepositLp={handleDepositLp}
@@ -676,6 +853,7 @@ export default function App() {
             <PqVaultDesk
               loading={status === "loading"}
               pqLock={data.pqLock}
+              poolState={data.poolState}
               poolConfig={data.poolConfig}
               nowSec={nowSec}
               busy={busy}
@@ -701,13 +879,42 @@ export default function App() {
               <ExternalLink size={11} aria-hidden="true" />
             </a>
           </div>
-          <div className="tnum">
-            {data.lastSyncedAt
-              ? `Synced ${new Date(data.lastSyncedAt).toLocaleTimeString()}`
-              : "Syncing live ledger…"}
+          <div className="row-inline tnum">
+            <span>
+              <span className="kbd">/</span> Library · <span className="kbd">A</span> Activity
+            </span>
+            <span>·</span>
+            <span>
+              {data.lastSyncedAt
+                ? `Synced ${new Date(data.lastSyncedAt).toLocaleTimeString()}`
+                : "Syncing live ledger…"}
+            </span>
           </div>
         </footer>
       </main>
+
+      <AssetLibraryModal
+        open={libraryOpen}
+        buckets={data.buckets}
+        quotes={data.quotes}
+        poolConfig={data.poolConfig}
+        busy={busy}
+        onClose={() => setLibraryOpen(false)}
+        onMergeQuotes={mergeQuotes}
+        onSelectBucket={(id) => {
+          setSelectedBucketId(id);
+          setTab("trade");
+        }}
+        onLaunchToken={handleLaunchToken}
+      />
+
+      <ActivityDrawer
+        open={activityOpen}
+        items={activity}
+        nowSec={nowSec}
+        onClose={() => setActivityOpen(false)}
+        onClear={clearActivity}
+      />
     </div>
   );
 }

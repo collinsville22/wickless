@@ -1,19 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Copy, Lock, LogOut, RefreshCw, Shield, Unlock, Wallet } from "lucide-react";
+import { Check, Copy, History, Lock, LogOut, RefreshCw, Shield, Unlock, Wallet } from "lucide-react";
 import { WorkspaceTab } from "../../hooks/useUrlTab";
 import { LoadStatus } from "../../hooks/useWicklessData";
-import { formatUsdE7, formatXlm, middleTruncate } from "../../lib/format";
+import { formatRelativeAge, formatSmartUsdE7, formatXlm, middleTruncate } from "../../lib/format";
 import { OracleQuote, WalletSession } from "../../lib/stellar";
+import { AssetBadge } from "../common/AssetBadge";
 
 interface HeaderProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   status: LoadStatus;
-  btcQuote: OracleQuote | undefined;
+  quotes: Record<string, OracleQuote>;
+  nowSec: number;
   pqLocked: boolean;
   wallet: WalletSession | null;
   walletXlm: bigint | null;
+  activityCount: number;
   busy: string | null;
+  onOpenActivity: () => void;
   onConnectFreighter: () => void;
   onConnectDemo: () => void;
   onResetDemo: () => void;
@@ -27,34 +31,48 @@ const TABS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: "vault", label: "PQ Vault" },
 ];
 
+const HEALTH_FEEDS = ["BTC", "ETH", "SOL", "XLM", "XAU", "EUR"];
+
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onSelectTab,
   status,
-  btcQuote,
+  quotes,
+  nowSec,
   pqLocked,
   wallet,
   walletXlm,
+  activityCount,
   busy,
+  onOpenActivity,
   onConnectFreighter,
   onConnectDemo,
   onResetDemo,
   onDisconnect,
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
+  const [oracleOpen, setOracleOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const popRef = useRef<HTMLDivElement | null>(null);
+  const walletPopRef = useRef<HTMLDivElement | null>(null);
+  const oraclePopRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!walletMenuOpen && !oracleOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (popRef.current && !popRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+      const target = e.target as Node;
+      if (walletMenuOpen && walletPopRef.current && !walletPopRef.current.contains(target)) {
+        setWalletMenuOpen(false);
+      }
+      if (oracleOpen && oraclePopRef.current && !oraclePopRef.current.contains(target)) {
+        setOracleOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key === "Escape") {
+        setWalletMenuOpen(false);
+        setOracleOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDocClick);
     document.addEventListener("keydown", onKey);
@@ -62,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onKey);
     };
-  }, [menuOpen]);
+  }, [walletMenuOpen, oracleOpen]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
     let nextIdx: number | null = null;
@@ -86,6 +104,8 @@ export const Header: React.FC<HeaderProps> = ({
       // ignore clipboard restrictions
     }
   };
+
+  const btcQuote = quotes.BTC;
 
   return (
     <header className="header">
@@ -135,31 +155,97 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         <div className="header-right">
-          <div className="oracle-chip tnum" title="Live multi-oracle price feed on Stellar Testnet">
-            <span
-              className={`status-dot ${
-                status === "loading" ? "loading" : btcQuote ? "live" : "warn"
-              }`}
-              aria-hidden="true"
-            />
-            {status === "loading" ? (
-              <span>Syncing oracles…</span>
-            ) : btcQuote ? (
-              <span>
-                BTC {formatUsdE7(btcQuote.median_price_e7)} · {btcQuote.sources_used} Feeds
-              </span>
-            ) : (
-              <span>Oracle offline</span>
+          {/* Interactive Multi-Oracle Health Popover */}
+          <div className="wallet-wrap" ref={oraclePopRef}>
+            <button
+              type="button"
+              className="oracle-chip oracle-btn tnum interactive"
+              aria-expanded={oracleOpen}
+              aria-haspopup="dialog"
+              title="Inspect live Stellar Testnet multi-oracle feeds"
+              onClick={() => {
+                setOracleOpen((o) => !o);
+                setWalletMenuOpen(false);
+              }}
+            >
+              <span
+                className={`status-dot ${
+                  status === "loading" ? "loading" : btcQuote ? "live" : "warn"
+                }`}
+                aria-hidden="true"
+              />
+              {status === "loading" ? (
+                <span>Syncing oracles…</span>
+              ) : btcQuote ? (
+                <span>
+                  BTC {formatSmartUsdE7(btcQuote.median_price_e7, true)} · {btcQuote.sources_used} Feeds
+                </span>
+              ) : (
+                <span>Oracle offline</span>
+              )}
+            </button>
+
+            {oracleOpen && (
+              <div className="oracle-popover tray-enter" role="dialog" aria-label="Live Stellar oracle health">
+                <div className="row-between" style={{ fontSize: "12px" }}>
+                  <strong>Live Multi-Oracle Feeds</strong>
+                  <span className="tag tag-long">Reflector + RedStone</span>
+                </div>
+                <div>
+                  {HEALTH_FEEDS.map((sym) => {
+                    const q = quotes[sym];
+                    return (
+                      <div key={sym} className="oracle-feed-row">
+                        <div className="row-inline" style={{ gap: "7px" }}>
+                          <AssetBadge symbol={sym} size={20} />
+                          <div>
+                            <div style={{ fontWeight: 700 }}>{sym}</div>
+                            <div style={{ color: "var(--ink-muted)", fontSize: "11px" }}>
+                              {q
+                                ? `${q.sources_used} ${q.sources_used === 1 ? "feed" : "feeds"} · ${q.spread_bps.toString()} bps`
+                                : "Pending"}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }} className="tnum">
+                          <div style={{ fontWeight: 700 }}>
+                            {q ? formatSmartUsdE7(q.median_price_e7) : "—"}
+                          </div>
+                          <div style={{ color: "var(--ink-muted)", fontSize: "11px" }}>
+                            {q ? formatRelativeAge(Number(q.latest_ts), nowSec) : "—"}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
 
-          <div className="wallet-wrap" ref={popRef}>
+          {/* Transaction Activity Log Button */}
+          <button
+            type="button"
+            className="btn btn-sm interactive"
+            aria-label={`Open transaction activity log (${activityCount} items)`}
+            title="Transaction Activity Log (A)"
+            onClick={onOpenActivity}
+          >
+            <History size={13} aria-hidden="true" />
+            {activityCount > 0 && <span className="activity-count tnum">{activityCount}</span>}
+          </button>
+
+          {/* Wallet Controls Popover */}
+          <div className="wallet-wrap" ref={walletPopRef}>
             <button
               type="button"
               className={`btn btn-sm interactive ${wallet ? "" : "btn-primary"}`}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              onClick={() => setMenuOpen((o) => !o)}
+              aria-expanded={walletMenuOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setWalletMenuOpen((o) => !o);
+                setOracleOpen(false);
+              }}
             >
               <Wallet size={14} aria-hidden="true" />
               {wallet ? (
@@ -169,8 +255,8 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            {menuOpen && (
-              <div className="wallet-popover" role="menu" aria-label="Wallet controls">
+            {walletMenuOpen && (
+              <div className="wallet-popover tray-enter" role="dialog" aria-label="Wallet details and actions">
                 {wallet ? (
                   <>
                     <div className="row-between" style={{ fontSize: "12px" }}>
@@ -199,7 +285,7 @@ export const Header: React.FC<HeaderProps> = ({
                           className="btn btn-sm interactive"
                           disabled={Boolean(busy)}
                           onClick={() => {
-                            setMenuOpen(false);
+                            setWalletMenuOpen(false);
                             onConnectFreighter();
                           }}
                         >
@@ -211,7 +297,7 @@ export const Header: React.FC<HeaderProps> = ({
                           className="btn btn-sm interactive"
                           disabled={Boolean(busy)}
                           onClick={() => {
-                            setMenuOpen(false);
+                            setWalletMenuOpen(false);
                             onResetDemo();
                           }}
                         >
@@ -225,7 +311,7 @@ export const Header: React.FC<HeaderProps> = ({
                         className="btn btn-sm interactive"
                         disabled={Boolean(busy)}
                         onClick={() => {
-                          setMenuOpen(false);
+                          setWalletMenuOpen(false);
                           onConnectDemo();
                         }}
                       >
@@ -236,7 +322,7 @@ export const Header: React.FC<HeaderProps> = ({
                       type="button"
                       className="btn btn-sm btn-ghost interactive"
                       onClick={() => {
-                        setMenuOpen(false);
+                        setWalletMenuOpen(false);
                         onDisconnect();
                       }}
                     >
@@ -247,14 +333,14 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <>
                     <p className="prose-note" style={{ fontSize: "12.5px" }}>
-                      Sign directly with Freighter or launch an auto-funded Testnet Demo Sponsor account in one click.
+                      Sign directly with Freighter (Testnet) or launch an auto-funded Demo Sponsor account in one click.
                     </p>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary interactive"
                       disabled={Boolean(busy)}
                       onClick={() => {
-                        setMenuOpen(false);
+                        setWalletMenuOpen(false);
                         onConnectFreighter();
                       }}
                     >
@@ -266,7 +352,7 @@ export const Header: React.FC<HeaderProps> = ({
                       className="btn btn-sm interactive"
                       disabled={Boolean(busy)}
                       onClick={() => {
-                        setMenuOpen(false);
+                        setWalletMenuOpen(false);
                         onConnectDemo();
                       }}
                     >

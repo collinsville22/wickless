@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from "react";
 import { CheckCircle2, Lock, ShieldCheck } from "lucide-react";
 import { ExposureSafetyGauge } from "../charts/ExposureSafetyGauge";
+import { AssetBadge } from "../common/AssetBadge";
 import { formatXlm, middleTruncate } from "../../lib/format";
+import {
+  bucketExposureXlm,
+  computeMaxWithdrawableLpXlm,
+  computeMintShares,
+  computeRedeemAssets,
+  computeShareNavXlm,
+  GAS_BUFFER_STROOPS,
+} from "../../lib/math";
 import {
   encodeMuxedContractW,
   LeverageBucket,
@@ -29,8 +38,6 @@ interface EarnDeskProps {
   onWithdrawLp: (shares: bigint) => void;
 }
 
-const GAS_BUFFER_STROOPS = 20_000_000n;
-
 export const EarnDesk: React.FC<EarnDeskProps> = ({
   loading,
   contractId,
@@ -54,10 +61,32 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   const [useMuxed, setUseMuxed] = useState<boolean>(true);
   const [muxTouched, setMuxTouched] = useState<boolean>(false);
 
+  // Exact BigInt ERC-4626 virtual-offset LP share price & valuation
   const sharePrice = useMemo(() => {
-    if (!poolState || poolState.lp_total_shares <= 0n || poolState.lp_xlm <= 0n) return 1;
-    return Number(poolState.lp_xlm) / Number(poolState.lp_total_shares);
+    if (!poolState) return 1;
+    return computeShareNavXlm(poolState.lp_xlm, poolState.lp_total_shares);
   }, [poolState]);
+
+  const userLpValueXlm = useMemo(() => {
+    if (!poolState || userLpShares <= 0n) return 0n;
+    return computeRedeemAssets(userLpShares, poolState.lp_total_shares, poolState.lp_xlm);
+  }, [poolState, userLpShares]);
+
+  const maxWithdrawableXlm = useMemo(() => {
+    if (!poolState) return 0n;
+    return computeMaxWithdrawableLpXlm(
+      userLpValueXlm,
+      poolState.lp_xlm,
+      poolState.total_exposure_xlm
+    );
+  }, [poolState, userLpValueXlm]);
+
+  const maxWithdrawableShares = useMemo(() => {
+    if (!poolState || userLpShares <= 0n) return 0n;
+    if (maxWithdrawableXlm >= userLpValueXlm) return userLpShares;
+    if (userLpValueXlm <= 0n) return 0n;
+    return (userLpShares * maxWithdrawableXlm) / userLpValueXlm;
+  }, [poolState, userLpShares, maxWithdrawableXlm, userLpValueXlm]);
 
   const tradeFeesXlm = useMemo(
     () => buckets.reduce((acc, b) => acc + b.cumulative_fees_xlm, 0n),
@@ -68,8 +97,16 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     [predictions]
   );
   const totalFeesXlm = tradeFeesXlm + predFeesXlm;
+
+  // Honest dual-fee bar: never fabricate an 8% segment for 0.00 XLM fees!
   const tradeFeePct =
-    totalFeesXlm > 0n ? Math.max(8, Math.min(92, Number((tradeFeesXlm * 100n) / totalFeesXlm))) : 50;
+    totalFeesXlm === 0n
+      ? 50
+      : tradeFeesXlm === 0n
+      ? 0
+      : predFeesXlm === 0n
+      ? 100
+      : Math.max(4, Math.min(96, Number((tradeFeesXlm * 100n) / totalFeesXlm)));
 
   const parsedAmount = parsePositiveDecimal(amountInput);
   const amountStroops = parsedAmount.ok ? BigInt(Math.round(parsedAmount.value * 10_000_000)) : 0n;
@@ -92,14 +129,28 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
   const amountError = useMemo(() => {
     if (!amountTouched) return null;
     if (!parsedAmount.ok) return parsedAmount.error;
-    if (side === "withdraw" && amountStroops > userLpShares) {
-      return `Exceeds your ${formatXlm(userLpShares, 2)} LP share balance.`;
+    if (side === "withdraw") {
+      if (amountStroops > userLpShares) {
+        return `Exceeds your ${formatXlm(userLpShares, 2)} LP share balance.`;
+      }
+      if (amountStroops > maxWithdrawableShares) {
+        return `Exceeds idle buffer above 80% exposure cap (max ~${formatXlm(maxWithdrawableShares, 2)} sh).`;
+      }
     }
     if (side === "deposit" && userXlmBalance !== null && amountStroops > availableDepositStroops) {
       return `Exceeds spendable balance (${formatXlm(availableDepositStroops, 2)} XLM after 2 XLM reserve).`;
     }
     return null;
-  }, [amountTouched, parsedAmount, side, amountStroops, userLpShares, userXlmBalance, availableDepositStroops]);
+  }, [
+    amountTouched,
+    parsedAmount,
+    side,
+    amountStroops,
+    userLpShares,
+    maxWithdrawableShares,
+    userXlmBalance,
+    availableDepositStroops,
+  ]);
 
   const muxError = useMuxed && muxTouched && !parsedMux.ok ? parsedMux.error : null;
 
@@ -107,8 +158,9 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
     setSide(nextSide);
     setAmountTouched(false);
     if (nextSide === "withdraw") {
-      if (userLpShares > 0n) {
-        const sh = Number(userLpShares) / 10_000_000;
+      const cap = maxWithdrawableShares;
+      if (cap > 0n) {
+        const sh = Number(cap) / 10_000_000;
         setAmountInput(sh.toFixed(4).replace(/0+$/, "").replace(/\.$/, ""));
       } else {
         setAmountInput("0");
@@ -126,7 +178,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
       const xlm = Number(target) / 10_000_000;
       setAmountInput(xlm > 0 ? xlm.toFixed(2).replace(/\.00$/, "") : "50");
     } else {
-      const target = (userLpShares * BigInt(pct)) / 100n;
+      const target = (maxWithdrawableShares * BigInt(pct)) / 100n;
       const sh = Number(target) / 10_000_000;
       setAmountInput(sh > 0 ? sh.toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "0");
     }
@@ -141,10 +193,28 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
       if (useMuxed && !parsedMux.ok) return;
       onDepositLp(parsedAmount.value, useMuxed, parsedMux.ok ? parsedMux.value : 42n);
     } else {
-      if (amountStroops <= 0n || amountStroops > userLpShares) return;
+      if (amountStroops <= 0n || amountStroops > maxWithdrawableShares) return;
       onWithdrawLp(amountStroops);
     }
   };
+
+  const estTicketOut = useMemo(() => {
+    if (!poolState || !parsedAmount.ok || amountStroops <= 0n) return "—";
+    if (side === "deposit") {
+      const minted = computeMintShares(amountStroops, poolState.lp_total_shares, poolState.lp_xlm);
+      return `${formatXlm(minted, 2)} sh`;
+    }
+    const assets = computeRedeemAssets(amountStroops, poolState.lp_total_shares, poolState.lp_xlm);
+    return `${formatXlm(assets, 2)} XLM`;
+  }, [poolState, parsedAmount, amountStroops, side]);
+
+  const accountedTotalXlm = poolState
+    ? poolState.lp_xlm +
+      poolState.total_bucket_xlm +
+      poolState.total_prediction_xlm +
+      poolState.fee_reserve_xlm +
+      poolState.total_bonds_xlm
+    : 0n;
 
   if (loading && !poolState) {
     return (
@@ -210,8 +280,10 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               </span>
             </div>
             <div className="dual-fee-bar" aria-hidden="true">
-              <div className="dual-fee-trade" style={{ width: `${tradeFeePct}%` }} />
-              <div className="dual-fee-pred" style={{ width: `${100 - tradeFeePct}%` }} />
+              {tradeFeePct > 0 && <div className="dual-fee-trade" style={{ width: `${tradeFeePct}%` }} />}
+              {100 - tradeFeePct > 0 && (
+                <div className="dual-fee-pred" style={{ width: `${100 - tradeFeePct}%` }} />
+              )}
             </div>
             <div className="row-between" style={{ marginTop: "6px", fontSize: "12px", color: "var(--ink-muted)" }}>
               <span className="tnum">Leveraged Tokens: {formatXlm(tradeFeesXlm)} XLM</span>
@@ -220,36 +292,107 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
           </div>
         </section>
 
+        {/* Active Bucket Exposure & NAV Breakdown Table */}
+        {buckets.length > 0 && (
+          <section className="panel" aria-label="Active leveraged token exposure breakdown">
+            <h2 style={{ margin: "0 0 10px", fontSize: "15px", fontWeight: 700 }}>
+              Active Bucket Exposure &amp; NAV
+            </h2>
+            <div className="data-table-wrap">
+              <table className="data-table tnum">
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Leverage</th>
+                    <th className="num">NAV (XLM)</th>
+                    <th className="num">Backing</th>
+                    <th className="num">Pool Exposure</th>
+                    <th className="num">Fees</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {buckets.map((b) => {
+                    const nav = computeShareNavXlm(b.bucket_xlm, b.total_shares);
+                    const exp = bucketExposureXlm(b.bucket_xlm, b.target_lev, b.is_coin_margined);
+                    const lev = Number(b.target_lev);
+                    return (
+                      <tr key={Number(b.id)}>
+                        <td>
+                          <span className="row-inline" style={{ gap: "7px", fontWeight: 700 }}>
+                            <AssetBadge symbol={b.asset} size={20} />
+                            <span>{b.name}</span>
+                          </span>
+                        </td>
+                        <td>
+                          <span className={lev < 0 ? "text-short" : "text-long"} style={{ fontWeight: 600 }}>
+                            {lev > 0 ? `+${lev}x` : `${lev}x`}
+                          </span>
+                          {b.is_coin_margined && (
+                            <span style={{ color: "var(--ink-muted)", fontSize: "11.5px", marginLeft: "5px" }}>
+                              Coin
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">{nav.toFixed(4)}</td>
+                        <td className="num">{formatXlm(b.bucket_xlm, 1)} XLM</td>
+                        <td className="num">{formatXlm(exp, 1)} XLM</td>
+                        <td className="num">{formatXlm(b.cumulative_fees_xlm, 2)} XLM</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* 5-Bucket Conservation & CAP-0084 Ledger */}
         <section className="panel" aria-label="On-chain solvency and CAP-0084 ledger">
           <h2 style={{ margin: "0 0 10px", fontSize: "15px", fontWeight: 700 }}>
-            Live On-Chain Solvency &amp; CAP-0084 Ledger
+            0-Stroop Conservation &amp; CAP-0084 Ledger
           </h2>
           <div className="kv-list">
             <div className="kv-row">
               <span className="kv-label">Your LP Position</span>
               <span className="kv-val tnum">
-                {formatXlm(userLpShares, 2)} sh ({formatXlm(BigInt(Math.round(Number(userLpShares) * sharePrice)), 2)} XLM)
+                {formatXlm(userLpShares, 2)} sh ({formatXlm(userLpValueXlm, 2)} XLM)
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Accounted Contract Balance (5 Buckets)</span>
+              <span className="kv-val tnum">{formatXlm(accountedTotalXlm, 2)} XLM</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">LP Pool + Leveraged Buckets</span>
+              <span className="kv-val tnum">
+                {poolState
+                  ? `${formatXlm(poolState.lp_xlm, 1)} + ${formatXlm(poolState.total_bucket_xlm, 1)} XLM`
+                  : "—"}
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Predictions + Fee Reserve + Bonds</span>
+              <span className="kv-val tnum">
+                {poolState
+                  ? `${formatXlm(poolState.total_prediction_xlm, 1)} + ${formatXlm(
+                      poolState.fee_reserve_xlm,
+                      2
+                    )} + ${formatXlm(poolState.total_bonds_xlm, 0)} XLM`
+                  : "—"}
               </span>
             </div>
             <div className="kv-row">
               <span className="kv-label">Asymmetric EMA Depth Guard</span>
-              <span className="kv-val tnum">{poolState ? `${formatXlm(poolState.ema_depth_xlm)} XLM` : "—"}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">Protocol Fee Reserve (20% slice)</span>
-              <span className="kv-val tnum">{poolState ? `${formatXlm(poolState.fee_reserve_xlm)} XLM` : "—"}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">CAP-0084 Muxed Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"}</span>
-              <span className="kv-val tnum">{formatXlm(muxLpTotal)} XLM routed</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-label">Active Prediction Pool &amp; Bonds</span>
               <span className="kv-val tnum">
-                {poolState
-                  ? `${formatXlm(poolState.total_prediction_xlm)} XLM staked · ${formatXlm(poolState.total_bonds_xlm)} XLM bonded`
-                  : "—"}
+                {poolState ? `${formatXlm(poolState.ema_depth_xlm)} XLM` : "—"}
+                {poolState && poolState.ema_depth_xlm < poolState.lp_xlm ? " (30m ramp)" : ""}
               </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">
+                CAP-0084 Muxed Sub-Account #{parsedMux.ok ? parsedMux.value.toString() : "—"}
+              </span>
+              <span className="kv-val tnum">{formatXlm(muxLpTotal)} XLM routed</span>
             </div>
           </div>
           <p className="prose-note" style={{ marginTop: "14px", fontSize: "12.5px" }}>
@@ -288,7 +431,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               <span className="tnum">
                 {side === "deposit"
                   ? `Wallet: ${userXlmBalance !== null ? `${formatXlm(userXlmBalance, 1)} XLM` : "Auto-funded on click"}`
-                  : `Owned: ${formatXlm(userLpShares, 2)} sh`}
+                  : `Withdrawable: ${formatXlm(maxWithdrawableShares, 2)} sh`}
               </span>
             </div>
             <div className="amount-input-row">
@@ -319,7 +462,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
                 key={pct}
                 type="button"
                 className="preset-btn interactive tnum"
-                disabled={side === "withdraw" && userLpShares <= 0n}
+                disabled={side === "withdraw" && maxWithdrawableShares <= 0n}
                 onClick={() => applyPreset(pct)}
               >
                 {pct === 100 ? "Max" : `${pct}%`}
@@ -383,17 +526,11 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
           <div className="kv-list">
             <div className="kv-row">
               <span className="kv-label">{side === "deposit" ? "Est. LP Shares" : "Est. XLM Returned"}</span>
-              <span className="kv-val tnum">
-                {parsedAmount.ok
-                  ? side === "deposit"
-                    ? `${(parsedAmount.value / sharePrice).toFixed(2)} sh`
-                    : `${(parsedAmount.value * sharePrice).toFixed(2)} XLM`
-                  : "—"}
-              </span>
+              <span className="kv-val tnum">{estTicketOut}</span>
             </div>
             <div className="kv-row">
-              <span className="kv-label">Idle Liquidity Buffer</span>
-              <span className="kv-val">20% minimum reserved</span>
+              <span className="kv-label">Max Withdrawable Now</span>
+              <span className="kv-val tnum">{formatXlm(maxWithdrawableXlm, 2)} XLM</span>
             </div>
           </div>
 
@@ -404,7 +541,7 @@ export const EarnDesk: React.FC<EarnDeskProps> = ({
               Boolean(busy) ||
               !parsedAmount.ok ||
               (side === "deposit" && useMuxed && !parsedMux.ok) ||
-              (side === "withdraw" && (userLpShares <= 0n || amountStroops > userLpShares))
+              (side === "withdraw" && (maxWithdrawableShares <= 0n || amountStroops > maxWithdrawableShares))
             }
           >
             <ShieldCheck size={16} aria-hidden="true" />
