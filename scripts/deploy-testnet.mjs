@@ -242,7 +242,7 @@ async function main() {
   const p0 = invokeAndExtractHash(contractId, adminKeyName, "create_prediction", [
     "--creator", adminAddr,
     "--title", "Will BTC finish above live strike?",
-    "--kind", JSON.stringify("PriceBinary"),
+    "--kind", "0",
     "--asset", "BTC",
     "--thresholds_e7", JSON.stringify([strike1]),
     "--outcome_count", "2",
@@ -251,7 +251,7 @@ async function main() {
   const p1 = invokeAndExtractHash(contractId, adminKeyName, "create_prediction", [
     "--creator", adminAddr,
     "--title", "BTC 24h Price Range",
-    "--kind", JSON.stringify("PriceRange"),
+    "--kind", "1",
     "--asset", "BTC",
     "--thresholds_e7", JSON.stringify([rangeLow, strike1, rangeHigh]),
     "--outcome_count", "4",
@@ -260,7 +260,7 @@ async function main() {
   const p2 = invokeAndExtractHash(contractId, adminKeyName, "create_prediction", [
     "--creator", adminAddr,
     "--title", "Will the Fed cut rates next meeting?",
-    "--kind", JSON.stringify("EventOptimistic"),
+    "--kind", "2",
     "--asset", "EVENT",
     "--thresholds_e7", "[]",
     "--outcome_count", "2",
