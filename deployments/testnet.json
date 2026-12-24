@@ -1,0 +1,59 @@
+{
+  "network": "testnet",
+  "protocolVersion": 30,
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "deployedAt": "2026-12-24T03:28:50.735Z",
+  "contractId": "CBJ3SZTC2FTVDTGDV673RMI23F6PK7HW7BIQZJAR3TNNSPEBWHYCH7Y4",
+  "wasmHash": "9a8478136adaa76ce3b78031c82998ae1eb3e3fce14f714b44abb5e71455d4f1",
+  "nativeToken": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "muxedDemoAddress": "WBJ3SZTC2FTVDTGDV673RMI23F6PK7HW7BIQZJAR3TNNSPEBWHYCGAAAAAAAAAAAFL2ZS",
+  "oracles": {
+    "reflector_cex": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    "reflector_pulse": "CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP",
+    "reflector_fx": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+    "redstone_btc": "CA4ANRUJLWRNEY6JT46LP2O7YM2R7HJWYWWIQUPW3WQEYXTV7GHIPC3L",
+    "redstone_eth": "CBCT7A5D5SBYUNXYD223N7ODZGENYJPEK32XNVWM3DJ4YFIWQGZUHWIM",
+    "use_live_oracles": true
+  },
+  "liveQuotes": {
+    "BTC": {
+      "latest_ts": 1798082700,
+      "median_price_e7": "470561734753",
+      "sources_used": 2,
+      "spread_bps": "5"
+    },
+    "ETH": {
+      "latest_ts": 1798082700,
+      "median_price_e7": "15317995180",
+      "sources_used": 2,
+      "spread_bps": "40"
+    },
+    "XLM": {
+      "latest_ts": 1798082700,
+      "median_price_e7": "1142470",
+      "sources_used": 1,
+      "spread_bps": "0"
+    },
+    "EUR": {
+      "latest_ts": 1798082700,
+      "median_price_e7": "10684374",
+      "sources_used": 1,
+      "spread_bps": "0"
+    }
+  },
+  "txHashes": {
+    "init": "128675b06f1dd0c348e359b05d3ef5e4529b3e5bdfbc00b15ca2e7b78e54d2f5",
+    "deposit_lp": "b8266ba6d8f4dd52dbd574fde73e4e12a0a933e48213ea3881bd2b4b20a9bfb8",
+    "deposit_lp_muxed": "7758cac9a75df0e39202216c5fd48193ce0fdc12b1d1bafa4a6baad44c2d14ea",
+    "launch_btc3l": "966aefdd8f29db6aaf78f93617d98f3be7653c5ecaab049c78e2a20b13e5f51a",
+    "launch_xlm3l": "e745653ba066b26312218f069c756e3ec00c7094ce6c8f4b1d9300241efd2caa",
+    "launch_btc2s": "457d242116ec77fa3ab083308129fe580e750f5c154c5d8c1cf7383538c0e585",
+    "buy_btc3l": "d68d93fb431f0ee2e97ea4a2981251b3b27ca9da6e0b2498885e625296ddc1ec",
+    "create_pred_binary": "862907d8d5298b66b01fff1635d0a5328663b9ce8a99a9109b9ecf400cea88ac",
+    "create_pred_range": "c9b8f5832f6459f8a44f450840e6e0f4eede55665907d93461e8d3d380d0a0d8",
+    "create_pred_event": "d666d9ab0389d2e92ff06e95132b6705db57f0edd44dd5c4e4b93241e686d17c",
+    "bet_prediction": "9b36dce6d3837c688e3b185c182592f0adfd291b799d8dfe2c7045ac235f91c1",
+    "enable_pq_vault": "336bfbf675a90425d371c970db5dad41a54671ed01134bf935b31cdccefdb783",
+    "unlock_pq_vault_mldsa65": "91c8f0603886454b19897635d2a436749710bfd01ab6f7b39745413edc6d33e3"
+  }
+}
