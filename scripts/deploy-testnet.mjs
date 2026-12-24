@@ -245,7 +245,7 @@ async function main() {
   const p0 = invokeAndExtractHash(contractId, "wickless_admin", "create_prediction", [
     "--creator", adminAddr,
     "--title", "Will BTC finish above live strike?",
-    "--kind", "PriceBinary",
+    "--kind", JSON.stringify("PriceBinary"),
     "--asset", "BTC",
     "--thresholds_e7", JSON.stringify([strike1]),
     "--outcome_count", "2",
@@ -254,7 +254,7 @@ async function main() {
   const p1 = invokeAndExtractHash(contractId, "wickless_admin", "create_prediction", [
     "--creator", adminAddr,
     "--title", "BTC 24h Price Range",
-    "--kind", "PriceRange",
+    "--kind", JSON.stringify("PriceRange"),
     "--asset", "BTC",
     "--thresholds_e7", JSON.stringify([rangeLow, strike1, rangeHigh]),
     "--outcome_count", "4",
@@ -263,7 +263,7 @@ async function main() {
   const p2 = invokeAndExtractHash(contractId, "wickless_admin", "create_prediction", [
     "--creator", adminAddr,
     "--title", "Will the Fed cut rates next meeting?",
-    "--kind", "EventOptimistic",
+    "--kind", JSON.stringify("EventOptimistic"),
     "--asset", "EVENT",
     "--thresholds_e7", "[]",
     "--outcome_count", "2",
