@@ -522,7 +522,7 @@ export async function readUserPredictionPositions(
       new StellarSdk.xdr.LedgerKeyContractData({
         contract: contractAddr,
         key: StellarSdk.xdr.ScVal.scvVec([scSym("PredictionClaimed"), scU32(id), userSc]),
-        durability: StellarSdk.xdr.ContractDataDurability.persistent(),
+        durability: StellarSdk.xdr.ContractDataDurability.persistent,
       })
     );
     allMetas.push({ marketId: id, kind: "claimed", key: claimedKey });
@@ -532,7 +532,7 @@ export async function readUserPredictionPositions(
         new StellarSdk.xdr.LedgerKeyContractData({
           contract: contractAddr,
           key: StellarSdk.xdr.ScVal.scvVec([scSym("PredictionBet"), scU32(id), userSc, scU32(o)]),
-          durability: StellarSdk.xdr.ContractDataDurability.persistent(),
+          durability: StellarSdk.xdr.ContractDataDurability.persistent,
         })
       );
       allMetas.push({ marketId: id, kind: "bet", outcome: o, key: betKey });
@@ -545,6 +545,7 @@ export async function readUserPredictionPositions(
       const chunk = allMetas.slice(i, i + 100);
       const resp = await rpcServer.getLedgerEntries(...chunk.map((c) => c.key));
       for (const entry of resp.entries ?? []) {
+        if (!("contractData" in entry.val)) continue;
         const data = entry.val.contractData();
         const keyNative = StellarSdk.scValToNative(data.key()) as unknown[];
         const valNative = StellarSdk.scValToNative(data.val());
