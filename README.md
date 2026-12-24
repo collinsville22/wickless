@@ -3,6 +3,7 @@
 **3x leveraged tokens and price predictions on Stellar. One pool.**
 *Zero liquidations. Guarded by live multi-oracle feeds. Protected by Protocol 30 Post-Quantum vaults.*
 
+- **Live App (Zero Backend):** [`https://collinsville22.github.io/wickless/`](https://collinsville22.github.io/wickless/)
 - **Live Testnet Contract (Protocol 30):** [`CBJ3SZTC2FTVDTGDV673RMI23F6PK7HW7BIQZJAR3TNNSPEBWHYCH7Y4`](https://stellar.expert/explorer/testnet/contract/CBJ3SZTC2FTVDTGDV673RMI23F6PK7HW7BIQZJAR3TNNSPEBWHYCH7Y4) (`48.8 KiB` optimized WASM)
 - **Judge Walkthrough:** [`JUDGES.md`](./JUDGES.md) (3-minute walletless review) · **Agent Check:** [`AGENTS.md`](./AGENTS.md) · **Honesty Ledger:** [`MOCKS.md`](./MOCKS.md)
 
